@@ -569,7 +569,7 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                     OutlinedButton(
                         onClick = {
                             inspectedReading = null
-                            viewModel.clearReadings()
+                            viewModel.clearActiveSessionReadings()
                         },
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
@@ -579,7 +579,7 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                     }
 
                     OutlinedButton(
-                        onClick = { viewModel.exportReadingsCsv() },
+                        onClick = { viewModel.exportActiveSessionCsv() },
                         modifier = Modifier.weight(1.1f),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         enabled = totalReadingCount > 0 && !isExporting
