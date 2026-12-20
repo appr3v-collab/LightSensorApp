@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.lightsensorapp.audio.AudioLightFinder
 import com.example.lightsensorapp.data.local.LightDatabase
 import com.example.lightsensorapp.data.model.LightReading
+import com.example.lightsensorapp.data.model.LightUnit
 import com.example.lightsensorapp.data.model.OrientationState
 import com.example.lightsensorapp.data.model.PresetEvaluation
 import com.example.lightsensorapp.data.model.PresetProfile
@@ -259,6 +260,17 @@ class LightViewModel(
 
     private val _broadcastEnabled = MutableStateFlow(preferences.broadcastEnabled)
     val broadcastEnabled: StateFlow<Boolean> = _broadcastEnabled.asStateFlow()
+
+    private val _lightUnit = MutableStateFlow(
+        preferences.lightUnitName.let { name -> LightUnit.entries.firstOrNull { it.name == name } } ?: LightUnit.LUX
+    )
+    val lightUnit: StateFlow<LightUnit> = _lightUnit.asStateFlow()
+
+    fun cycleLightUnit() {
+        val next = _lightUnit.value.next()
+        _lightUnit.value = next
+        preferences.lightUnitName = next.name
+    }
 
     val isThresholdExceeded: StateFlow<Boolean> = combine(
         _hasReading,

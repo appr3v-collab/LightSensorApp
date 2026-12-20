@@ -10,6 +10,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -119,6 +120,7 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
     val isDark = isSystemInDarkTheme()
 
     val currentLux by viewModel.currentLux.collectAsState()
+    val lightUnit by viewModel.lightUnit.collectAsState()
     val rawLux by viewModel.rawLux.collectAsState()
     val calibrationMultiplier by viewModel.calibrationMultiplier.collectAsState()
     val calibrationOffset by viewModel.calibrationOffset.collectAsState()
@@ -416,10 +418,11 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
 
                         Spacer(modifier = Modifier.height(6.dp))
 
+                        val convertedLux = lightUnit.convert(currentLux)
                         val readoutText = when {
-                            !isSensorAvailable -> "-- lux"
+                            !isSensorAvailable -> "-- ${lightUnit.symbol}"
                             !hasReading -> "Waiting..."
-                            else -> String.format(locale, "%.1f lux", currentLux)
+                            else -> String.format(locale, "%.1f %s", convertedLux, lightUnit.symbol)
                         }
                         Text(
                             text = readoutText,
@@ -447,7 +450,7 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // Environment + Battery Temp pills
+                        // Environment + Battery Temp + Unit pills
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -471,6 +474,17 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                                         MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
                                     },
                                     contentColor = if (isHot) warningColor else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { viewModel.cycleLightUnit() }
+                            ) {
+                                StatusPill(
+                                    text = "Unit: ${lightUnit.label}",
+                                    backgroundColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                                    contentColor = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }

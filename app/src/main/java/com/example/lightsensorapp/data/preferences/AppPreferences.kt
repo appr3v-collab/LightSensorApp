@@ -66,6 +66,10 @@ class AppPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_BROADCAST_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_BROADCAST_ENABLED, value).apply()
 
+    var lightUnitName: String
+        get() = prefs.getString(KEY_LIGHT_UNIT, "LUX") ?: "LUX"
+        set(value) = prefs.edit().putString(KEY_LIGHT_UNIT, value).apply()
+
     companion object {
         private const val PREFS_NAME = "light_sensor_prefs"
         private const val KEY_ALERT_ENABLED = "alert_enabled"
@@ -79,6 +83,7 @@ class AppPreferences(context: Context) {
         private const val KEY_SAMPLING_MODE = "sampling_mode"
         private const val KEY_WEBHOOK_URL = "webhook_url"
         private const val KEY_BROADCAST_ENABLED = "broadcast_enabled"
+        private const val KEY_LIGHT_UNIT = "light_unit"
 
         const val DEFAULT_THRESHOLD_LUX = 500f
         const val DEFAULT_CALIBRATION_MULTIPLIER = 1.0f
