@@ -1,0 +1,86 @@
+# Light Sensor Monitor — QA Test Plan & Verification Matrix
+
+**Target App:** `com.example.lightsensorapp` (v1.0, `minSdk 26`, `targetSdk 34`)  
+**APK Artifact:** `app/build/outputs/apk/debug/app-debug.apk`  
+**Database Version:** Room Schema `v2` (`MIGRATION_1_2`)
+
+---
+
+## 1. Test Environment Matrix
+
+| Env ID | Device Profile | Android Version | Sensor Configuration |
+|---|---|---|---|
+| `ENV-A` | Flagship / Mid-range Phone | Android 13–14 (API 33–34) | Full suite: Light, Proximity, Rotation Vector, Linear Accel, Battery Temp |
+| `ENV-B` | Budget Phone / Older Device | Android 8.0–12 (API 26–31) | Light + Accelerometer only (no Rotation Vector / Linear Accel / Magnetometer) |
+| `ENV-C` | Android Emulator (No Light) | Android 14 (API 34) | Light sensor disabled or absent (fallback verification) |
+| `ENV-D` | Upgrade Device (v1 DB) | Android 12–14 | Pre-seeded v1 `light_database` containing ≥ 20 legacy rows |
+
+---
+
+## 2. Functional Test Cases
+
+| ID | Feature Area | Preconditions | Test Steps | Expected Result | Status |
+|---|---|---|---|---|---|
+| `F-01` | Live Light Readout | `ENV-A`, uncovered sensor | Launch app; shine flashlight near top bezel, then dim room | Live lux updates smoothly and Environment pill switches between `Dim Indoor`, `Indoor / Soft`, `Bright Office`, `Overcast Outdoor`, `Direct Sunlight`. | `[ ]` |
+| `F-02` | 1-Second Logging & History | `ENV-A`, empty DB | Tap **Start**, wait 10s, tap **Stop** | ~10 rows recorded in Room (`Config & Log` history), spaced ~1,000 ms apart; live status dot turns green while recording. | `[ ]` |
+| `F-03` | Clear Readings | ≥ 5 stored rows | Tap **Clear** | Room count drops to `0`, sparkline clears, polar radar resets, and **Export** button disables. | `[ ]` |
+| `F-04` | Window Selector & Stats | ≥ 65 rows recorded | Switch chips: `30s`, `1m`, `5m`, `All`; then pause recording for 2 minutes | Min/Max/Avg/Samples update per window; relative windows remain populated after pausing (anchored to latest timestamp). | `[ ]` |
+| `F-05` | Sparkline Touch Inspection | ≥ 10 rows on chart | Tap a point; drag horizontally across chart; tap **×**; scroll screen vertically | Crosshair + highlighted halo track finger smoothly; pill displays exact timestamp, lux, environment, and secondary metrics; vertical scrolling is not hijacked. | `[ ]` |
+| `F-06` | Dual-Series Overlay | Recorded rows with motion/tilt/temp | Toggle `Lux Only`, `Motion`, `Tilt Angle`, `Temp °C` | Dashed secondary curve draws with independent normalization and legend updates; selected point dot highlights on both series. | `[ ]` |
+| `F-07` | Threshold Alert (Visual/Haptic/Notif) | `POST_NOTIFICATIONS` granted | Enable **Lux Threshold Alert**, set limit `200 lx`, shine bright light > 250 lx, then drop below 180 lx | UI top bar/card/sparkline turn warning red; subtle vibration + single notification fire (8s cooldown); clears/resets below 95% hysteresis (`190 lx`). | `[ ]` |
+| `F-08` | CSV Export & Share | ≥ 10 multi-sensor rows | Tap **Export**, share CSV to Files/viewer | Android share sheet opens via `FileProvider` with valid `text/csv` URI; header equals `timestamp_ms,iso_8601,lux,proximity_covered,pitch_deg,azimuth_deg,motion_score,battery_temp_c,environment_label`; UTC ISO-8601 & `.` decimal format verified. | `[ ]` |
+| `F-09` | Preset Profiles Selector | `ENV-A` | Tap each chip: `Workspace`, `Plant Light`, `Photo / Video`, `Outdoor Heat` | Banner displays accurate `PASS` / `ADJUST` / `WARNING` status, key metric (`EV100`, lux zone, target range, temp), and actionable tips; selection persists after app restart. | `[ ]` |
+| `F-10` | Calibration Multiplier & Offset | `ENV-A`, raw ~100 lx | Expand **Calibration**, set `1.50×` and `+20 lx`, record 3 samples, reset | Live readout updates to `170.0 lux`; subtext shows `Raw: 100.0 lux • Cal: 1.50× +20 lx`; recorded DB rows store calibrated values; persists across restart; negative raw+offset clamps cleanly to `0.0 lux`. | `[ ]` |
+| `F-11` | Audio Light Finder | `ENV-A`, media volume up | Toggle **Audio Light Finder** ON; cover sensor then expose to bright light; toggle OFF | Smooth continuous pitch sweep (`220 Hz` dark → `1,760 Hz` bright) without clicks/pops; live `Hz` pill updates; clean fade-out on stop. | `[ ]` |
+| `F-12` | Polar Light Compass Radar | `ENV-A`, **Spatial & DLI** tab | Slowly rotate phone 360° near a window; tap **Reset Radar** | Red needle follows live heading; Amber (peak) & Cyan (avg) wedges populate sectors; peak direction & coverage update; **Reset Radar** clears radar without deleting Room DB rows. | `[ ]` |
+| `F-13` | DLI & 24h Exposure Chart | Recorded samples spanning ≥ 2 hours | Open **Spatial & DLI** tab; toggle `Avg Lux` vs `Lux-Hours` | Bar chart renders 24 rolling hourly buckets with peak hour highlighted; `Total Lux-Hours` and `DLI` match formula check (`10,000 lx × 1h ≈ 0.666 mol/m²/d`). | `[ ]` |
+
+---
+
+## 3. Physical Sensor-Fusion Test Cases
+
+| ID | Test Scenario | Physical Action | Expected Result | Status |
+|---|---|---|---|---|
+| `SF-01` | Pocket / Covered-Sensor Guard | With **Ignore Covered Readings** ON, cover top bezel/proximity sensor under bright light (or inside pocket) | Status switches to **Sensor Covered / Pocketed**; DB records `proximity_covered = 1`; threshold alerts suppressed; excluded from Min/Max/Avg/Peak/Radar/DLI. | `[ ]` |
+| `SF-02` | Covered Readings Included | Toggle **Ignore Covered Readings** OFF, cover sensor and record | Samples still flagged `Covered` in history/CSV, and included in session stats & chart. | `[ ]` |
+| `SF-03` | Directional Light Mapping | Hold phone Upright facing North lamp, then East dark wall, then Tilted 35° | Posture updates (`Flat Face-Up`, `Flat Face-Down`, `Upright`, `Tilted`); azimuth & cardinal direction match physical compass; Peak Direction records brightest heading. | `[ ]` |
+| `SF-04` | Ambient Flicker vs Motion | (a) Place phone stationary under dimming/flickering lamp. (b) Wave/walk with phone in steady light. | (a) Badge shows **Ambient Flicker** (high index, low motion). (b) Badge shows **Motion-Induced** (discounted flicker, elevated motion score). | `[ ]` |
+| `SF-05` | Workspace Glare Detection | Select **Workspace** preset at 400 lx; tilt phone to ~35° | Banner switches from `PASS` to `ADJUST` with glare angle recommendation. | `[ ]` |
+| `SF-06` | Direct Sun Thermal Risk | Expose sensor > 10,000 lx for ≥ 10s while battery temp > 38°C (or test threshold logic) | `Outdoor Heat` preset & readout banner show **High Thermal Risk** warning and thermal notification fires once (60s cooldown). | `[ ]` |
+| `SF-07` | Photo EV100 Accuracy | Read steady 250 lx source under **Photo / Video** preset | `EV100` displays `log2(250 / 2.5) = 6.6` (`EV 6.6 @ ISO 100`). | `[ ]` |
+
+---
+
+## 4. Edge Cases, Resilience & Migration Tests
+
+| ID | Category | Test Steps | Expected Result | Status |
+|---|---|---|---|---|
+| `EC-01` | Missing Light Sensor | Run on `ENV-C` (no `TYPE_LIGHT`) | Error banner displayed; **Start**, **Audio Light Finder**, and recording disabled without crash. | `[ ]` |
+| `EC-02` | Missing Secondary Sensors | Run on `ENV-B` (no Rotation Vector / Linear Accel / Proximity) | App uses fallbacks (Accel tilt-only / high-pass motion); missing-sensor note shown in Insights card; Pocket Guard switch disabled; zero crashes. | `[ ]` |
+| `EC-03` | Denied `POST_NOTIFICATIONS` | On Android 13+, deny notification permission when enabling Alert / Background Recording | No crash or blocking dialog; visual alert, vibration, and background logging continue cleanly. | `[ ]` |
+| `EC-04` | Background Recording & Screen Off | Enable **Record in Background**, tap **Start**, minimize app and lock screen for 60s; reopen app | Persistent notification updates live lux every 1s; ~60 contiguous rows recorded with all fusion columns; no duplicate rows! | `[ ]` |
+| `EC-05` | Live Foreground ↔ Background Handoff | Start recording locally, toggle **Record in Background** ON, wait 10s, toggle OFF | Recording continues smoothly with no crash, no gap > 2s, and no duplicate 1-second samples. | `[ ]` |
+| `EC-06` | Notification Stop Action | While background recording, tap **Stop** button on notification | Service stops, wake lock releases, notification disappears, and UI updates to `Idle` immediately. | `[ ]` |
+| `EC-07` | Audio Auto-Mute on Background | Enable **Audio Light Finder**, press Home or turn screen off | Audio tone stops/mutes cleanly with no residual playback or clicks; remains OFF upon returning. | `[ ]` |
+| `EC-08` | Room v1 → v2 Migration | Install updated APK over `ENV-D` containing v1 rows | App launches with zero crash; all legacy rows preserved with defaults (`proximity_covered=0`, `environment_label='Unknown'`, nullable fusion fields); new rows populate all columns. | `[ ]` |
+| `EC-09` | Non-US Locale CSV Export | Switch device locale to German (`de_DE`) or French (`fr_FR`), export CSV | Numbers still use `.` decimal separator (`Locale.US`), never breaking CSV column parsing. | `[ ]` |
+| `EC-10` | DLI Gap Protection | Record 60s, pause 4 hours, record 60s | `Total Lux-Hours` integrates only the ~120s recorded (~2 min), NOT the 4-hour pause. | `[ ]` |
+
+---
+
+## 5. Mathematical Sanity Checks
+
+- **Calibration Formula:** `raw = 80 lx`, `multiplier = 1.25`, `offset = -10` → `80 × 1.25 - 10 = 90.0 lx`. With `raw = 10`, `multiplier = 0.5`, `offset = -20` → clamped to `0.0 lx`.
+- **Audio Pitch Mapping:** `0 lx → 220 Hz`, `100 lx → ~533 Hz`, `1,000 lx → ~920 Hz`, `≥ 30,000 lx → 1,760 Hz`.
+- **EV100 Formula:** `2.5 lx → EV 0.0`, `250 lx → EV 6.6`, `10,000 lx → EV 12.0`, `100,000 lx → EV 15.3`.
+- **DLI Formula:** `10,000 lx` sustained for `10 hours` = `100,000 lux-hours` → `100,000 × 3600 × 0.0185 / 1,000,000 = 6.66 mol/m²/day`.
+
+---
+
+## 6. Release / Exit Criteria
+
+- [ ] `./gradlew assembleDebug` exits with code `0` and zero Kotlin/KSP/Compose errors.
+- [ ] All `F-*` functional tests pass on `ENV-A`.
+- [ ] All `SF-*` physical sensor-fusion tests pass on `ENV-A`.
+- [ ] All `EC-*` edge-case and migration tests pass (no crashes, no ANRs, no duplicate Room samples, clean wake-lock & audio teardown).
+- [ ] Exported CSV opens cleanly in Excel / Google Sheets / LibreOffice Calc with aligned columns.

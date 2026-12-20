@@ -54,6 +54,8 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -136,6 +138,8 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
     val stabilityMetrics by viewModel.stabilityMetrics.collectAsState()
     val thermalState by viewModel.thermalState.collectAsState()
     val peakDirectional by viewModel.peakDirectionalReading.collectAsState()
+    val polarRadarData by viewModel.polarRadarData.collectAsState()
+    val dailyLightSummary by viewModel.dailyLightSummary.collectAsState()
     val selectedPreset by viewModel.selectedPreset.collectAsState()
     val presetEvaluation by viewModel.presetEvaluation.collectAsState()
     val selectedWindow by viewModel.selectedWindow.collectAsState()
@@ -157,6 +161,8 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
     var inspectedReading by remember { mutableStateOf<LightReading?>(null) }
     var thresholdInput by remember { mutableStateOf(formatThresholdInput(thresholdLux)) }
     var calibrationExpanded by remember { mutableStateOf(false) }
+    var selectedTabIndex by remember { mutableStateOf(0) }
+    var hourlyMetric by remember { mutableStateOf(HourlyChartMetric.AVG_LUX) }
 
     // Stop Audio Light Finder automatically when app goes to background.
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -298,14 +304,36 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
             )
         }
     ) { paddingValues ->
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(paddingValues)
         ) {
-            // Missing light sensor banner
+            val tabTitles = listOf("Monitor", "Spatial & DLI", "Config & Log")
+            TabRow(selectedTabIndex = selectedTabIndex) {
+                tabTitles.forEachIndexed { index, title ->
+                    Tab(
+                        selected = selectedTabIndex == index,
+                        onClick = { selectedTabIndex = index },
+                        text = {
+                            Text(
+                                text = title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+            // Missing light sensor banner (shown on all tabs)
             if (!isSensorAvailable) {
                 item(key = "sensor_warning") {
                     Card(
@@ -324,6 +352,8 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                 }
             }
 
+            // --- TAB 0: MONITOR ---
+            if (selectedTabIndex == 0) {
             // 1. Live Lux Readout Card
             item(key = "live_readout") {
                 Card(
@@ -1149,6 +1179,220 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                 }
             }
 
+            } // end Tab 0
+
+            // --- TAB 1: SPATIAL & DLI ---
+            if (selectedTabIndex == 1) {
+                item(key = "polar_radar_card") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "360° Polar Light Compass Radar",
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    Text(
+                                        text = if (capabilities.hasCompass) {
+                                            "Sweep slowly to map brightness across 24 sectors."
+                                        } else {
+                                            "Compass unavailable — showing recorded headings only."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                TextButton(onClick = { viewModel.resetRadar() }) {
+                                    Text("Reset Radar")
+                                }
+                            }
+
+                            PolarLightRadar(
+                                radarData = polarRadarData,
+                                currentAzimuthDeg = orientation.azimuthDeg,
+                                peakColor = AmberPrimary,
+                                avgColor = OverlayMotionCyan,
+                                needleColor = warningColor,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp)
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                LegendItem(color = AmberPrimary, label = "Peak lux")
+                                LegendItem(color = OverlayMotionCyan, label = "Avg lux")
+                                LegendItem(color = warningColor, label = "Heading")
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val peakLabel = polarRadarData.peakSectorIndex?.let { idx ->
+                                    val s = polarRadarData.sectors[idx]
+                                    "${FusionAnalytics.azimuthToCompass(s.centerAngleDeg)} (${s.centerAngleDeg.toInt()}°)"
+                                } ?: "--"
+                                StatCard(
+                                    label = "Peak Direction",
+                                    value = peakLabel,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                StatCard(
+                                    label = "Peak Brightness",
+                                    value = if (polarRadarData.maxPeakLux > 0f) {
+                                        String.format(locale, "%.0f lx", polarRadarData.maxPeakLux)
+                                    } else {
+                                        "--"
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                StatCard(
+                                    label = "Sectors Mapped",
+                                    value = "${polarRadarData.activeSectorCount} / 24",
+                                    modifier = Modifier.weight(1f)
+                                )
+                                StatCard(
+                                    label = "Radar Samples",
+                                    value = polarRadarData.totalSamples.toString(),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item(key = "dli_card") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Daily Light & DLI (24h)",
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    Text(
+                                        text = "Broad-spectrum estimate (~0.0185 µmol/m²/s per lux)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                StatusPill(
+                                    text = dailyLightSummary.dliZoneLabel,
+                                    backgroundColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                StatCard(
+                                    label = "Est. DLI (mol/m²/d)",
+                                    value = String.format(locale, "%.2f", dailyLightSummary.estimatedDli),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                StatCard(
+                                    label = "Total Lux-Hours",
+                                    value = String.format(locale, "%.1f", dailyLightSummary.totalLuxHours),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                StatCard(
+                                    label = "Peak Hour",
+                                    value = dailyLightSummary.peakHourOfDay?.let {
+                                        String.format(locale, "%02d:00 (%.0f lx)", it, dailyLightSummary.peakHourAvgLux)
+                                    } ?: "--",
+                                    modifier = Modifier.weight(1f)
+                                )
+                                StatCard(
+                                    label = "24h Samples",
+                                    value = dailyLightSummary.totalSamples.toString(),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                HourlyChartMetric.entries.forEach { metric ->
+                                    FilterChip(
+                                        selected = hourlyMetric == metric,
+                                        onClick = { hourlyMetric = metric },
+                                        label = { Text(metric.label, maxLines = 1) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+
+                            if (dailyLightSummary.totalSamples > 0) {
+                                HourlyExposureChart(
+                                    buckets = dailyLightSummary.buckets,
+                                    metric = hourlyMetric,
+                                    barColor = AmberPrimary,
+                                    peakBarColor = OverlayTempCoral
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(150.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "No recorded readings in the past 24 hours. Start logging to build your DLI curve.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } // end Tab 1
+
+            // --- TAB 2: CONFIG & LOG ---
+            if (selectedTabIndex == 2) {
             // 6. Collapsible Calibration Card
             item(key = "calibration_card") {
                 val offsetSign = if (calibrationOffset >= 0f) "+" else ""
@@ -1558,6 +1802,8 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                         )
                     }
                 }
+            }
+            } // end Tab 2
             }
         }
     }

@@ -26,8 +26,11 @@ import com.example.lightsensorapp.sensor.LightSensorManager
 import com.example.lightsensorapp.service.LightRecordingService
 import com.example.lightsensorapp.util.AlertNotifier
 import com.example.lightsensorapp.util.CsvExporter
+import com.example.lightsensorapp.util.DailyLightSummary
 import com.example.lightsensorapp.util.FusionAnalytics
+import com.example.lightsensorapp.util.PolarRadarData
 import com.example.lightsensorapp.util.PresetEvaluator
+import com.example.lightsensorapp.util.SpatialAnalytics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -210,6 +213,36 @@ class LightViewModel(
             ?: PresetProfile.WORKSPACE
     )
     val selectedPreset: StateFlow<PresetProfile> = _selectedPreset.asStateFlow()
+
+    private val _radarResetTimestampMs = MutableStateFlow(0L)
+    private val _liveRadarSamples = MutableStateFlow<List<LightReading>>(emptyList())
+    private val _dliRefreshTick = MutableStateFlow(0L)
+
+    val polarRadarData: StateFlow<PolarRadarData> = combine(
+        repository.allReadingsAscending,
+        _liveRadarSamples,
+        _radarResetTimestampMs
+    ) { dbReadings, liveReadings, resetTs ->
+        val combined = ArrayList<LightReading>(dbReadings.size + liveReadings.size)
+        dbReadings.forEach { if (it.timestamp >= resetTs && it.azimuthDeg != null && !it.proximityCovered) combined.add(it) }
+        combined.addAll(liveReadings)
+        SpatialAnalytics.computePolarRadar(combined, resetTs)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = SpatialAnalytics.computePolarRadar(emptyList(), 0L)
+    )
+
+    val dailyLightSummary: StateFlow<DailyLightSummary> = combine(
+        repository.allReadingsAscending,
+        _dliRefreshTick
+    ) { readings, _ ->
+        SpatialAnalytics.computeDailyLightSummary(readings, currentTimeMs())
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = SpatialAnalytics.computeDailyLightSummary(emptyList(), currentTimeMs())
+    )
 
     val chartReadings: StateFlow<List<LightReading>> = combine(
         _selectedWindow,
@@ -403,8 +436,10 @@ class LightViewModel(
 
     private fun startLiveFusionTicker() {
         viewModelScope.launch {
+            var tickCount = 0
             while (isActive) {
                 delay(1_000L)
+                tickCount += 1
                 if (_hasReading.value) {
                     val lux = _currentLux.value
                     val covered = _isProximityCovered.value
@@ -429,6 +464,23 @@ class LightViewModel(
                             batteryTempC = _batteryTempC.value
                         )
                     }
+
+                    // Keep live radar sweep responsive even when DB recording is paused.
+                    val azimuth = _orientation.value.azimuthDeg
+                    if (!covered && azimuth != null && !isRecording.value) {
+                        val sample = LightReading(
+                            timestamp = currentTimeMs(),
+                            lux = lux,
+                            proximityCovered = false,
+                            pitchDeg = _orientation.value.pitchDeg,
+                            azimuthDeg = azimuth
+                        )
+                        val updated = (_liveRadarSamples.value + sample).takeLast(MAX_LIVE_RADAR_SAMPLES)
+                        _liveRadarSamples.value = updated
+                    }
+                }
+                if (tickCount % 60 == 0) {
+                    _dliRefreshTick.value += 1L
                 }
             }
         }
@@ -465,6 +517,11 @@ class LightViewModel(
     fun selectPreset(profile: PresetProfile) {
         _selectedPreset.value = profile
         preferences.selectedPresetName = profile.name
+    }
+
+    fun resetRadar() {
+        _radarResetTimestampMs.value = currentTimeMs()
+        _liveRadarSamples.value = emptyList()
     }
 
     private fun applyCalibratedLux(calibrated: Float) {
@@ -681,6 +738,7 @@ class LightViewModel(
     fun clearReadings() {
         viewModelScope.launch {
             repository.clearAll()
+            resetRadar()
         }
     }
 
@@ -746,6 +804,7 @@ class LightViewModel(
         const val SAMPLING_INTERVAL_MS = 1_000L
         const val HISTORY_DISPLAY_LIMIT = 100
         const val STABILITY_WINDOW_MS = 6_000L
+        const val MAX_LIVE_RADAR_SAMPLES = 720
         const val MIN_THRESHOLD_LUX = 1f
         const val MAX_THRESHOLD_LUX = 100_000f
     }
