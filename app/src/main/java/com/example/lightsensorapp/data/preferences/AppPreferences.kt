@@ -50,6 +50,14 @@ class AppPreferences(context: Context) {
             )
             .apply()
 
+    var activeSessionId: Long
+        get() = prefs.getLong(KEY_ACTIVE_SESSION_ID, 1L).coerceAtLeast(1L)
+        set(value) = prefs.edit().putLong(KEY_ACTIVE_SESSION_ID, value.coerceAtLeast(1L)).apply()
+
+    var samplingModeName: String?
+        get() = prefs.getString(KEY_SAMPLING_MODE, null)
+        set(value) = prefs.edit().putString(KEY_SAMPLING_MODE, value).apply()
+
     companion object {
         private const val PREFS_NAME = "light_sensor_prefs"
         private const val KEY_ALERT_ENABLED = "alert_enabled"
@@ -59,6 +67,8 @@ class AppPreferences(context: Context) {
         private const val KEY_SELECTED_PRESET = "selected_preset"
         private const val KEY_CALIBRATION_MULTIPLIER = "calibration_multiplier"
         private const val KEY_CALIBRATION_OFFSET = "calibration_offset"
+        private const val KEY_ACTIVE_SESSION_ID = "active_session_id"
+        private const val KEY_SAMPLING_MODE = "sampling_mode"
 
         const val DEFAULT_THRESHOLD_LUX = 500f
         const val DEFAULT_CALIBRATION_MULTIPLIER = 1.0f

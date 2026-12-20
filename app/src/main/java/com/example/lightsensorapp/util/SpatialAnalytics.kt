@@ -138,7 +138,10 @@ object SpatialAnalytics {
 
         valid.forEachIndexed { i, reading ->
             val lux = reading.lux.coerceAtLeast(0f).toDouble()
-            val dtSec = if (i < valid.lastIndex) {
+            // Prefer the recorded actual interval (exact for both Strict 1s & Adaptive Eco 10s).
+            val dtSec = if (reading.sampleIntervalMs in 200L..60_000L) {
+                reading.sampleIntervalMs / 1000.0
+            } else if (i < valid.lastIndex) {
                 val gapSec = (valid[i + 1].timestamp - reading.timestamp) / 1000.0
                 if (gapSec in 0.1..MAX_INTEGRATION_GAP_SEC) gapSec else 1.0
             } else {

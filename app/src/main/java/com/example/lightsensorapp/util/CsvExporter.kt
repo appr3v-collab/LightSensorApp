@@ -19,7 +19,12 @@ object CsvExporter {
     private const val FILE_PREFIX = "light_readings_"
     private const val MAX_AGE_MS = 24 * 60 * 60 * 1000L
 
-    fun exportReadingsToCache(context: Context, readings: List<LightReading>): Uri {
+    fun exportReadingsToCache(
+        context: Context,
+        readings: List<LightReading>,
+        sessionNames: Map<Long, String> = emptyMap(),
+        fileTag: String = "all"
+    ): Uri {
         val exportDir = File(context.cacheDir, EXPORT_DIR).apply {
             if (!exists()) {
                 mkdirs()
@@ -27,12 +32,13 @@ object CsvExporter {
         }
         cleanupOldExports(exportDir)
 
+        val safeTag = fileTag.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(24).ifEmpty { "export" }
         val timestampLabel = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val csvFile = File(exportDir, "$FILE_PREFIX$timestampLabel.csv")
+        val csvFile = File(exportDir, "$FILE_PREFIX${safeTag}_$timestampLabel.csv")
 
         BufferedWriter(FileWriter(csvFile)).use { writer ->
             writer.write(
-                "timestamp_ms,iso_8601,lux,proximity_covered,pitch_deg,azimuth_deg,motion_score,battery_temp_c,environment_label\n"
+                "timestamp_ms,iso_8601,lux,proximity_covered,pitch_deg,azimuth_deg,motion_score,battery_temp_c,environment_label,session_id,session_name,sample_interval_ms\n"
             )
             readings.forEach { reading ->
                 val iso = Instant.ofEpochMilli(reading.timestamp).toString()
@@ -43,7 +49,10 @@ object CsvExporter {
                 val motion = formatOptional(reading.motionScore, "%.1f")
                 val temp = formatOptional(reading.batteryTempC, "%.1f")
                 val env = escapeCsv(reading.environmentLabel)
-                writer.write("${reading.timestamp},$iso,$lux,$covered,$pitch,$azimuth,$motion,$temp,$env\n")
+                val sessionName = escapeCsv(sessionNames[reading.sessionId] ?: "Session ${reading.sessionId}")
+                writer.write(
+                    "${reading.timestamp},$iso,$lux,$covered,$pitch,$azimuth,$motion,$temp,$env,${reading.sessionId},$sessionName,${reading.sampleIntervalMs}\n"
+                )
             }
         }
 
@@ -51,11 +60,11 @@ object CsvExporter {
         return FileProvider.getUriForFile(context, authority, csvFile)
     }
 
-    fun createShareIntent(uri: Uri, readingCount: Int): Intent {
+    fun createShareIntent(uri: Uri, readingCount: Int, label: String = "Light Sensor Readings"): Intent {
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/csv"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "Light Sensor Readings ($readingCount samples)")
+            putExtra(Intent.EXTRA_SUBJECT, "$label ($readingCount samples)")
             putExtra(Intent.EXTRA_TEXT, "Exported $readingCount multi-sensor light readings (CSV).")
             clipData = ClipData.newRawUri("Light Sensor CSV", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

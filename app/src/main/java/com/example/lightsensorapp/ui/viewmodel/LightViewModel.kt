@@ -13,7 +13,9 @@ import com.example.lightsensorapp.data.model.OrientationState
 import com.example.lightsensorapp.data.model.PresetEvaluation
 import com.example.lightsensorapp.data.model.PresetProfile
 import com.example.lightsensorapp.data.model.ReadingStats
+import com.example.lightsensorapp.data.model.SamplingMode
 import com.example.lightsensorapp.data.model.SensorCapabilities
+import com.example.lightsensorapp.data.model.SessionEntity
 import com.example.lightsensorapp.data.model.SparklineOverlay
 import com.example.lightsensorapp.data.model.StabilityMetrics
 import com.example.lightsensorapp.data.model.ThermalRiskLevel
@@ -30,6 +32,7 @@ import com.example.lightsensorapp.util.DailyLightSummary
 import com.example.lightsensorapp.util.FusionAnalytics
 import com.example.lightsensorapp.util.PolarRadarData
 import com.example.lightsensorapp.util.PresetEvaluator
+import com.example.lightsensorapp.util.SamplingPolicy
 import com.example.lightsensorapp.util.SpatialAnalytics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -51,9 +54,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 sealed interface UiEvent {
-    data class ShareCsv(val uri: Uri, val count: Int) : UiEvent
+    data class ShareCsv(val uri: Uri, val count: Int, val label: String) : UiEvent
     data class ShowMessage(val message: String) : UiEvent
 }
 
@@ -72,6 +78,68 @@ class LightViewModel(
     val isSensorAvailable: Boolean = sensorManager.isSensorAvailable
     val capabilities: SensorCapabilities = fusionMonitor.capabilities
 
+    // Sessions
+    val allSessions: StateFlow<List<SessionEntity>> =
+        repository.allSessions.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList()
+        )
+
+    private val _activeSessionId = MutableStateFlow(preferences.activeSessionId)
+    val activeSessionId: StateFlow<Long> = _activeSessionId.asStateFlow()
+
+    val activeSession: StateFlow<SessionEntity?> = _activeSessionId
+        .flatMapLatest { id -> repository.observeSession(id) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = null
+        )
+
+    // Comparison session for Sparkline overlay
+    private val _compareEnabled = MutableStateFlow(false)
+    val compareEnabled: StateFlow<Boolean> = _compareEnabled.asStateFlow()
+
+    private val _compareSessionId = MutableStateFlow<Long?>(null)
+    val compareSessionId: StateFlow<Long?> = _compareSessionId.asStateFlow()
+
+    val compareReadings: StateFlow<List<LightReading>> = combine(
+        _compareEnabled,
+        _compareSessionId,
+        _activeSessionId
+    ) { enabled, cmpId, activeId ->
+        if (enabled && cmpId != null && cmpId != activeId) cmpId else null
+    }.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else repository.getAllReadingsForSessionAscending(id)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList()
+    )
+
+    // Sampling Mode
+    private val _samplingMode = MutableStateFlow(
+        preferences.samplingModeName
+            ?.let { name -> SamplingMode.entries.firstOrNull { it.name == name } }
+            ?: SamplingMode.STRICT_1S
+    )
+    val samplingMode: StateFlow<SamplingMode> = _samplingMode.asStateFlow()
+
+    private val _localIntervalMs = MutableStateFlow(SamplingPolicy.STRICT_INTERVAL_MS)
+    val currentSamplingIntervalMs: StateFlow<Long> = combine(
+        LightRecordingService.isRunning,
+        LightRecordingService.currentIntervalMs,
+        _localIntervalMs
+    ) { serviceRunning, serviceInterval, localInterval ->
+        if (serviceRunning) serviceInterval else localInterval
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = SamplingPolicy.STRICT_INTERVAL_MS
+    )
+
+    // Live Lux & Calibration
     private val _rawLux = MutableStateFlow(0f)
     val rawLux: StateFlow<Float> = _rawLux.asStateFlow()
 
@@ -98,6 +166,7 @@ class LightViewModel(
         )
     )
 
+    // Audio Light Finder
     private val audioLightFinder = AudioLightFinder()
 
     private val _audioFinderEnabled = MutableStateFlow(false)
@@ -112,9 +181,6 @@ class LightViewModel(
     // Secondary sensor fusion states
     private val _isProximityCovered = MutableStateFlow(false)
     val isProximityCovered: StateFlow<Boolean> = _isProximityCovered.asStateFlow()
-
-    private val _proximityDistanceCm = MutableStateFlow<Float?>(null)
-    val proximityDistanceCm: StateFlow<Float?> = _proximityDistanceCm.asStateFlow()
 
     private val _ignoreCoveredReadings = MutableStateFlow(preferences.ignoreCoveredReadings)
     val ignoreCoveredReadings: StateFlow<Boolean> = _ignoreCoveredReadings.asStateFlow()
@@ -164,6 +230,7 @@ class LightViewModel(
         initialValue = ThermalState()
     )
 
+    // Recording & Alerts
     private val _isLocalRecording = MutableStateFlow(false)
     val isServiceRunning: StateFlow<Boolean> = LightRecordingService.isRunning
 
@@ -214,17 +281,78 @@ class LightViewModel(
     )
     val selectedPreset: StateFlow<PresetProfile> = _selectedPreset.asStateFlow()
 
+    // Spatial Radar & DLI
     private val _radarResetTimestampMs = MutableStateFlow(0L)
     private val _liveRadarSamples = MutableStateFlow<List<LightReading>>(emptyList())
     private val _dliRefreshTick = MutableStateFlow(0L)
 
+    val chartReadings: StateFlow<List<LightReading>> = combine(
+        _activeSessionId,
+        _selectedWindow
+    ) { sessionId, window -> sessionId to window }
+        .flatMapLatest { (sessionId, window) ->
+            val durationMs = window.durationMs
+            if (durationMs == null) {
+                repository.getAllReadingsForSessionAscending(sessionId)
+            } else {
+                repository.getLatestTimestampForSession(sessionId).flatMapLatest { latestTs ->
+                    if (latestTs == null) flowOf(emptyList())
+                    else repository.getReadingsForSessionSince(
+                        sessionId = sessionId,
+                        sinceTimestamp = (latestTs - durationMs).coerceAtLeast(0L)
+                    )
+                }
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList()
+        )
+
+    val windowStats: StateFlow<ReadingStats> = combine(
+        _activeSessionId,
+        _selectedWindow,
+        _ignoreCoveredReadings
+    ) { sessionId, window, excludeCovered -> Triple(sessionId, window, excludeCovered) }
+        .flatMapLatest { (sessionId, window, excludeCovered) ->
+            val durationMs = window.durationMs
+            if (durationMs == null) {
+                repository.getStatsForSession(sessionId, excludeCovered)
+            } else {
+                repository.getLatestTimestampForSession(sessionId).flatMapLatest { latestTs ->
+                    if (latestTs == null) flowOf(ReadingStats())
+                    else repository.getStatsForSessionSince(
+                        sessionId = sessionId,
+                        sinceTimestamp = (latestTs - durationMs).coerceAtLeast(0L),
+                        excludeCovered = excludeCovered
+                    )
+                }
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = ReadingStats()
+        )
+
+    val peakDirectionalReading: StateFlow<LightReading?> = _activeSessionId
+        .flatMapLatest { sessionId -> repository.getPeakDirectionalReadingForSession(sessionId) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = null
+        )
+
     val polarRadarData: StateFlow<PolarRadarData> = combine(
-        repository.allReadingsAscending,
+        _activeSessionId.flatMapLatest { id -> repository.getAllReadingsForSessionAscending(id) },
         _liveRadarSamples,
         _radarResetTimestampMs
     ) { dbReadings, liveReadings, resetTs ->
         val combined = ArrayList<LightReading>(dbReadings.size + liveReadings.size)
-        dbReadings.forEach { if (it.timestamp >= resetTs && it.azimuthDeg != null && !it.proximityCovered) combined.add(it) }
+        dbReadings.forEach {
+            if (it.timestamp >= resetTs && it.azimuthDeg != null && !it.proximityCovered) combined.add(it)
+        }
         combined.addAll(liveReadings)
         SpatialAnalytics.computePolarRadar(combined, resetTs)
     }.stateIn(
@@ -233,6 +361,7 @@ class LightViewModel(
         initialValue = SpatialAnalytics.computePolarRadar(emptyList(), 0L)
     )
 
+    // DLI spans the past 24 hours across all sessions so full-day exposure stays accurate.
     val dailyLightSummary: StateFlow<DailyLightSummary> = combine(
         repository.allReadingsAscending,
         _dliRefreshTick
@@ -243,54 +372,6 @@ class LightViewModel(
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = SpatialAnalytics.computeDailyLightSummary(emptyList(), currentTimeMs())
     )
-
-    val chartReadings: StateFlow<List<LightReading>> = combine(
-        _selectedWindow,
-        repository.latestTimestamp
-    ) { window, latestTs -> window to latestTs }
-        .flatMapLatest { (window, latestTs) ->
-            val durationMs = window.durationMs
-            when {
-                latestTs == null -> flowOf(emptyList())
-                durationMs == null -> repository.allReadingsAscending
-                else -> repository.getReadingsSince((latestTs - durationMs).coerceAtLeast(0L))
-            }
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000L),
-            initialValue = emptyList()
-        )
-
-    val windowStats: StateFlow<ReadingStats> = combine(
-        _selectedWindow,
-        repository.latestTimestamp,
-        _ignoreCoveredReadings
-    ) { window, latestTs, excludeCovered -> Triple(window, latestTs, excludeCovered) }
-        .flatMapLatest { (window, latestTs, excludeCovered) ->
-            val durationMs = window.durationMs
-            when {
-                latestTs == null -> flowOf(ReadingStats())
-                durationMs == null -> repository.getOverallStats(excludeCovered)
-                else -> repository.getStatsSince(
-                    sinceTimestamp = (latestTs - durationMs).coerceAtLeast(0L),
-                    excludeCovered = excludeCovered
-                )
-            }
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000L),
-            initialValue = ReadingStats()
-        )
-
-    val peakDirectionalReading: StateFlow<LightReading?> =
-        repository.peakDirectionalReading
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5_000L),
-                initialValue = null
-            )
 
     private data class PresetInputsA(
         val profile: PresetProfile,
@@ -339,29 +420,36 @@ class LightViewModel(
         )
     )
 
-    val recentHistory: StateFlow<List<LightReading>> =
-        repository.getRecentReadings(HISTORY_DISPLAY_LIMIT)
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5_000L),
-                initialValue = emptyList()
-            )
+    val recentHistory: StateFlow<List<LightReading>> = _activeSessionId
+        .flatMapLatest { id -> repository.getRecentReadingsForSession(id, HISTORY_DISPLAY_LIMIT) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList()
+        )
 
-    val totalReadingCount: StateFlow<Int> =
-        repository.readingCount
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5_000L),
-                initialValue = 0
-            )
+    val sessionReadingCount: StateFlow<Int> = _activeSessionId
+        .flatMapLatest { id -> repository.getReadingCountForSession(id) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = 0
+        )
 
-    val coveredReadingCount: StateFlow<Int> =
-        repository.coveredReadingCount
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5_000L),
-                initialValue = 0
-            )
+    val totalReadingCount: StateFlow<Int> = repository.totalReadingCount
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = 0
+        )
+
+    val coveredReadingCount: StateFlow<Int> = _activeSessionId
+        .flatMapLatest { id -> repository.getCoveredReadingCountForSession(id) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = 0
+        )
 
     private val _isExporting = MutableStateFlow(false)
     val isExporting: StateFlow<Boolean> = _isExporting.asStateFlow()
@@ -370,9 +458,15 @@ class LightViewModel(
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
 
     private var samplingJob: Job? = null
+    private val samplingPolicy = SamplingPolicy()
     private val rollingSamples = ArrayDeque<FusionAnalytics.LuxMotionSample>()
 
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ensuredId = repository.ensureSessionExists(preferences.activeSessionId)
+            preferences.activeSessionId = ensuredId
+            _activeSessionId.value = ensuredId
+        }
         if (isSensorAvailable) {
             observeLightSensor()
         }
@@ -383,7 +477,7 @@ class LightViewModel(
     private fun observeLightSensor() {
         viewModelScope.launch {
             sensorManager.getLightSensorFlow()
-                .catch { /* Sensor stream ended or unavailable */ }
+                .catch { /* Unavailable */ }
                 .collect { raw ->
                     if (!raw.isNaN() && raw.isFinite()) {
                         val sanitizedRaw = raw.coerceAtLeast(0f)
@@ -404,10 +498,7 @@ class LightViewModel(
             viewModelScope.launch {
                 fusionMonitor.observeProximity()
                     .catch { /* Unavailable */ }
-                    .collect { update ->
-                        _isProximityCovered.value = update.isCovered
-                        _proximityDistanceCm.value = update.distanceCm
-                    }
+                    .collect { update -> _isProximityCovered.value = update.isCovered }
             }
         }
 
@@ -465,7 +556,6 @@ class LightViewModel(
                         )
                     }
 
-                    // Keep live radar sweep responsive even when DB recording is paused.
                     val azimuth = _orientation.value.azimuthDeg
                     if (!covered && azimuth != null && !isRecording.value) {
                         val sample = LightReading(
@@ -475,8 +565,8 @@ class LightViewModel(
                             pitchDeg = _orientation.value.pitchDeg,
                             azimuthDeg = azimuth
                         )
-                        val updated = (_liveRadarSamples.value + sample).takeLast(MAX_LIVE_RADAR_SAMPLES)
-                        _liveRadarSamples.value = updated
+                        _liveRadarSamples.value =
+                            (_liveRadarSamples.value + sample).takeLast(MAX_LIVE_RADAR_SAMPLES)
                     }
                 }
                 if (tickCount % 60 == 0) {
@@ -506,6 +596,90 @@ class LightViewModel(
         )
     }
 
+    // Session actions
+    fun selectSession(sessionId: Long) {
+        if (_activeSessionId.value == sessionId) return
+        _activeSessionId.value = sessionId
+        preferences.activeSessionId = sessionId
+        if (_compareSessionId.value == sessionId) {
+            _compareSessionId.value = null
+            _compareEnabled.value = false
+        }
+        samplingPolicy.reset()
+        resetRadar()
+    }
+
+    fun createNewSession(nameInput: String, notesInput: String = "") {
+        viewModelScope.launch {
+            val defaultName = "Session " + SimpleDateFormat("MMM d HH:mm", Locale.getDefault()).format(Date())
+            val finalName = nameInput.trim().ifEmpty { defaultName }
+            val newId = withContext(Dispatchers.IO) {
+                repository.createSession(finalName, notesInput)
+            }
+            _activeSessionId.value = newId
+            preferences.activeSessionId = newId
+            samplingPolicy.reset()
+            resetRadar()
+            _events.emit(UiEvent.ShowMessage("Started session: $finalName"))
+        }
+    }
+
+    fun renameActiveSession(newName: String, newNotes: String) {
+        val sessionId = _activeSessionId.value
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.updateSessionMeta(sessionId, trimmed, newNotes)
+            _events.emit(UiEvent.ShowMessage("Updated session: $trimmed"))
+        }
+    }
+
+    fun deleteSession(sessionId: Long) {
+        viewModelScope.launch {
+            val nextId = withContext(Dispatchers.IO) {
+                repository.deleteSession(sessionId)
+                repository.ensureSessionExists(
+                    if (_activeSessionId.value == sessionId) 1L else _activeSessionId.value
+                )
+            }
+            if (_compareSessionId.value == sessionId) {
+                _compareSessionId.value = null
+                _compareEnabled.value = false
+            }
+            _activeSessionId.value = nextId
+            preferences.activeSessionId = nextId
+            samplingPolicy.reset()
+            _events.emit(UiEvent.ShowMessage("Session deleted"))
+        }
+    }
+
+    fun setCompareEnabled(enabled: Boolean) {
+        _compareEnabled.value = enabled
+        if (enabled && (_compareSessionId.value == null || _compareSessionId.value == _activeSessionId.value)) {
+            val fallback = allSessions.value.firstOrNull { it.id != _activeSessionId.value }?.id
+            _compareSessionId.value = fallback
+            if (fallback == null) {
+                _events.tryEmit(UiEvent.ShowMessage("Create another session to compare."))
+            }
+        }
+    }
+
+    fun selectCompareSession(sessionId: Long) {
+        if (sessionId == _activeSessionId.value) return
+        _compareSessionId.value = sessionId
+        _compareEnabled.value = true
+    }
+
+    // Sampling mode
+    fun setSamplingMode(mode: SamplingMode) {
+        _samplingMode.value = mode
+        preferences.samplingModeName = mode.name
+        if (mode == SamplingMode.STRICT_1S) {
+            _localIntervalMs.value = SamplingPolicy.STRICT_INTERVAL_MS
+        }
+    }
+
+    // UI selectors
     fun selectWindow(window: TimeWindow) {
         _selectedWindow.value = window
     }
@@ -552,12 +726,9 @@ class LightViewModel(
         _calibrationMultiplier.value = clamped
         preferences.calibrationMultiplier = clamped
         if (_hasReading.value) {
-            val calibrated = AppPreferences.applyCalibration(
-                rawLux = _rawLux.value,
-                multiplier = clamped,
-                offset = _calibrationOffset.value
+            applyCalibratedLux(
+                AppPreferences.applyCalibration(_rawLux.value, clamped, _calibrationOffset.value)
             )
-            applyCalibratedLux(calibrated)
         }
     }
 
@@ -569,12 +740,9 @@ class LightViewModel(
         _calibrationOffset.value = clamped
         preferences.calibrationOffset = clamped
         if (_hasReading.value) {
-            val calibrated = AppPreferences.applyCalibration(
-                rawLux = _rawLux.value,
-                multiplier = _calibrationMultiplier.value,
-                offset = clamped
+            applyCalibratedLux(
+                AppPreferences.applyCalibration(_rawLux.value, _calibrationMultiplier.value, clamped)
             )
-            applyCalibratedLux(calibrated)
         }
     }
 
@@ -601,10 +769,6 @@ class LightViewModel(
         }
     }
 
-    fun toggleAudioFinder() {
-        setAudioFinderEnabled(!_audioFinderEnabled.value)
-    }
-
     fun setIgnoreCoveredReadings(ignore: Boolean) {
         _ignoreCoveredReadings.value = ignore
         preferences.ignoreCoveredReadings = ignore
@@ -624,12 +788,11 @@ class LightViewModel(
         if (!enabled) {
             alertNotifier.reset()
         } else if (_hasReading.value && !LightRecordingService.isRunning.value) {
-            val suppressed = _isProximityCovered.value && _ignoreCoveredReadings.value
             alertNotifier.evaluateThreshold(
                 currentLux = _currentLux.value,
                 thresholdLux = _thresholdLux.value,
                 alertEnabled = true,
-                suppressedByCover = suppressed
+                suppressedByCover = _isProximityCovered.value && _ignoreCoveredReadings.value
             )
         }
     }
@@ -640,12 +803,11 @@ class LightViewModel(
         _thresholdLux.value = clamped
         preferences.thresholdLux = clamped
         if (_alertEnabled.value && _hasReading.value && !LightRecordingService.isRunning.value) {
-            val suppressed = _isProximityCovered.value && _ignoreCoveredReadings.value
             alertNotifier.evaluateThreshold(
                 currentLux = _currentLux.value,
                 thresholdLux = clamped,
                 alertEnabled = true,
-                suppressedByCover = suppressed
+                suppressedByCover = _isProximityCovered.value && _ignoreCoveredReadings.value
             )
         }
     }
@@ -669,11 +831,7 @@ class LightViewModel(
     }
 
     fun toggleRecording() {
-        if (isRecording.value) {
-            stopRecording()
-        } else {
-            startRecording()
-        }
+        if (isRecording.value) stopRecording() else startRecording()
     }
 
     fun startRecording() {
@@ -695,36 +853,63 @@ class LightViewModel(
     private fun startLocalRecording() {
         if (!isSensorAvailable || _isLocalRecording.value) return
         _isLocalRecording.value = true
+        samplingPolicy.reset()
         samplingJob?.cancel()
         samplingJob = viewModelScope.launch {
             if (!_hasReading.value) {
                 _hasReading.first { it }
             }
 
-            var nextTickElapsed = elapsedRealtimeMs()
+            var lastSavedElapsedMs: Long? = null
             while (isActive) {
+                val nowElapsed = elapsedRealtimeMs()
+                val actualIntervalMs = if (lastSavedElapsedMs == null) {
+                    SamplingPolicy.STRICT_INTERVAL_MS
+                } else {
+                    (nowElapsed - lastSavedElapsedMs).coerceIn(500L, 60_000L)
+                }
+
+                val sessionId = withContext(Dispatchers.IO) {
+                    repository.ensureSessionExists(_activeSessionId.value)
+                }
+                if (sessionId != _activeSessionId.value) {
+                    _activeSessionId.value = sessionId
+                    preferences.activeSessionId = sessionId
+                }
+
                 val lux = _currentLux.value
                 val covered = _isProximityCovered.value
                 val orient = _orientation.value
+                val motion = _motionScore.value
                 val reading = LightReading(
                     timestamp = currentTimeMs(),
                     lux = lux,
                     proximityCovered = covered,
                     pitchDeg = orient.pitchDeg,
                     azimuthDeg = orient.azimuthDeg,
-                    motionScore = _motionScore.value,
+                    motionScore = motion,
                     batteryTempC = _batteryTempC.value,
-                    environmentLabel = FusionAnalytics.classifyEnvironment(lux, covered)
+                    environmentLabel = FusionAnalytics.classifyEnvironment(lux, covered),
+                    sessionId = sessionId,
+                    sampleIntervalMs = actualIntervalMs
                 )
-                repository.insertReading(reading)
-
-                nextTickElapsed += SAMPLING_INTERVAL_MS
-                val now = elapsedRealtimeMs()
-                if (now - nextTickElapsed > SAMPLING_INTERVAL_MS) {
-                    nextTickElapsed = now + SAMPLING_INTERVAL_MS
+                withContext(Dispatchers.IO) {
+                    repository.insertReading(reading)
                 }
-                val delayMs = (nextTickElapsed - now).coerceAtLeast(0L)
-                delay(delayMs)
+                samplingPolicy.markSaved(lux)
+                lastSavedElapsedMs = nowElapsed
+
+                val targetIntervalMs = samplingPolicy.nextTargetIntervalMs(_samplingMode.value, lux, motion)
+                _localIntervalMs.value = targetIntervalMs
+
+                var waitedMs = 0L
+                while (isActive && waitedMs < targetIntervalMs) {
+                    delay(SamplingPolicy.STRICT_INTERVAL_MS)
+                    waitedMs += SamplingPolicy.STRICT_INTERVAL_MS
+                    if (samplingPolicy.shouldWakeEarly(_samplingMode.value, _currentLux.value, _motionScore.value)) {
+                        break
+                    }
+                }
             }
         }
     }
@@ -733,33 +918,53 @@ class LightViewModel(
         samplingJob?.cancel()
         samplingJob = null
         _isLocalRecording.value = false
+        _localIntervalMs.value = SamplingPolicy.STRICT_INTERVAL_MS
     }
 
-    fun clearReadings() {
+    fun clearActiveSessionReadings() {
+        val sessionId = _activeSessionId.value
         viewModelScope.launch {
-            repository.clearAll()
+            withContext(Dispatchers.IO) {
+                repository.clearSessionReadings(sessionId)
+            }
             resetRadar()
         }
     }
 
-    fun exportReadingsCsv() {
+    fun exportActiveSessionCsv() {
+        exportCsvInternal(singleSessionId = _activeSessionId.value)
+    }
+
+    fun exportAllSessionsCsv() {
+        exportCsvInternal(singleSessionId = null)
+    }
+
+    private fun exportCsvInternal(singleSessionId: Long?) {
         if (_isExporting.value) return
         viewModelScope.launch {
             _isExporting.value = true
             try {
                 val result = withContext(Dispatchers.IO) {
-                    val snapshot = repository.getAllReadingsSnapshot()
+                    val sessions = repository.getAllSessionsSnapshot()
+                    val namesMap = sessions.associate { it.id to it.name }
+                    val snapshot = if (singleSessionId != null) {
+                        repository.getAllReadingsForSessionSnapshot(singleSessionId)
+                    } else {
+                        repository.getAllReadingsSnapshot()
+                    }
                     if (snapshot.isEmpty()) {
                         null
                     } else {
-                        val uri = CsvExporter.exportReadingsToCache(appContext, snapshot)
-                        uri to snapshot.size
+                        val tag = if (singleSessionId != null) namesMap[singleSessionId] ?: "session_$singleSessionId" else "all_sessions"
+                        val label = if (singleSessionId != null) namesMap[singleSessionId] ?: "Light Session" else "All Light Sessions"
+                        val uri = CsvExporter.exportReadingsToCache(appContext, snapshot, namesMap, tag)
+                        Triple(uri, snapshot.size, label)
                     }
                 }
                 if (result == null) {
                     _events.emit(UiEvent.ShowMessage("No readings to export yet."))
                 } else {
-                    _events.emit(UiEvent.ShareCsv(result.first, result.second))
+                    _events.emit(UiEvent.ShareCsv(result.first, result.second, result.third))
                 }
             } catch (e: Exception) {
                 _events.emit(UiEvent.ShowMessage("Export failed: ${e.message ?: "unknown error"}"))
@@ -782,7 +987,7 @@ class LightViewModel(
             if (modelClass.isAssignableFrom(LightViewModel::class.java)) {
                 val appContext = context.applicationContext
                 val database = LightDatabase.getDatabase(appContext)
-                val repository = LightRepository(database.lightDao())
+                val repository = LightRepository(database.lightDao(), database.sessionDao())
                 val sensorManager = LightSensorManager(appContext)
                 val fusionMonitor = EnvironmentFusionMonitor(appContext)
                 val preferences = AppPreferences(appContext)
@@ -801,7 +1006,6 @@ class LightViewModel(
     }
 
     companion object {
-        const val SAMPLING_INTERVAL_MS = 1_000L
         const val HISTORY_DISPLAY_LIMIT = 100
         const val STABILITY_WINDOW_MS = 6_000L
         const val MAX_LIVE_RADAR_SAMPLES = 720

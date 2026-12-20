@@ -20,6 +20,7 @@ import com.example.lightsensorapp.R
 import com.example.lightsensorapp.data.local.LightDatabase
 import com.example.lightsensorapp.data.model.LightReading
 import com.example.lightsensorapp.data.model.OrientationState
+import com.example.lightsensorapp.data.model.SamplingMode
 import com.example.lightsensorapp.data.model.ThermalRiskLevel
 import com.example.lightsensorapp.data.preferences.AppPreferences
 import com.example.lightsensorapp.data.repository.LightRepository
@@ -27,6 +28,7 @@ import com.example.lightsensorapp.sensor.EnvironmentFusionMonitor
 import com.example.lightsensorapp.sensor.LightSensorManager
 import com.example.lightsensorapp.util.AlertNotifier
 import com.example.lightsensorapp.util.FusionAnalytics
+import com.example.lightsensorapp.util.SamplingPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -51,6 +53,7 @@ class LightRecordingService : Service() {
     private lateinit var fusionMonitor: EnvironmentFusionMonitor
     private lateinit var preferences: AppPreferences
     private lateinit var alertNotifier: AlertNotifier
+    private val samplingPolicy = SamplingPolicy()
 
     private val sensorJobs = mutableListOf<Job>()
     private var samplingJob: Job? = null
@@ -65,7 +68,7 @@ class LightRecordingService : Service() {
     override fun onCreate() {
         super.onCreate()
         val database = LightDatabase.getDatabase(applicationContext)
-        repository = LightRepository(database.lightDao())
+        repository = LightRepository(database.lightDao(), database.sessionDao())
         sensorManager = LightSensorManager(applicationContext)
         fusionMonitor = EnvironmentFusionMonitor(applicationContext)
         preferences = AppPreferences(applicationContext)
@@ -111,11 +114,11 @@ class LightRecordingService : Service() {
         if (_isRunning.value) return
         _isRunning.value = true
         highLuxDurationSec = 0
+        samplingPolicy.reset()
         acquireWakeLock()
 
         cancelSensorJobs()
 
-        // Light sensor
         sensorJobs += serviceScope.launch {
             sensorManager.getLightSensorFlow()
                 .catch { /* Sensor stream ended */ }
@@ -139,7 +142,6 @@ class LightRecordingService : Service() {
                 }
         }
 
-        // Proximity sensor (covered/pocket guard)
         if (fusionMonitor.capabilities.hasProximity) {
             sensorJobs += serviceScope.launch {
                 fusionMonitor.observeProximity()
@@ -148,7 +150,6 @@ class LightRecordingService : Service() {
             }
         }
 
-        // Orientation (Rotation vector or Accel+Mag fallback)
         if (fusionMonitor.capabilities.hasOrientation) {
             sensorJobs += serviceScope.launch {
                 fusionMonitor.observeOrientation()
@@ -157,7 +158,6 @@ class LightRecordingService : Service() {
             }
         }
 
-        // Linear acceleration / motion score
         if (fusionMonitor.capabilities.hasMotion) {
             sensorJobs += serviceScope.launch {
                 fusionMonitor.observeMotionScore()
@@ -166,22 +166,32 @@ class LightRecordingService : Service() {
             }
         }
 
-        // Battery temperature
         sensorJobs += serviceScope.launch {
             fusionMonitor.observeBatteryTempC()
                 .catch { /* Unavailable */ }
                 .collect { temp -> latestBatteryTempC = temp }
         }
 
-        // 1 Hz sampling loop
         samplingJob?.cancel()
         samplingJob = serviceScope.launch {
             if (!_hasReading.value) {
                 _hasReading.first { it }
             }
 
-            var nextTickElapsed = SystemClock.elapsedRealtime()
+            var lastSavedElapsedMs: Long? = null
             while (isActive) {
+                val nowElapsed = SystemClock.elapsedRealtime()
+                val actualIntervalMs = if (lastSavedElapsedMs == null) {
+                    SamplingPolicy.STRICT_INTERVAL_MS
+                } else {
+                    (nowElapsed - lastSavedElapsedMs).coerceIn(500L, 60_000L)
+                }
+
+                val activeSessionId = repository.ensureSessionExists(preferences.activeSessionId)
+                if (activeSessionId != preferences.activeSessionId) {
+                    preferences.activeSessionId = activeSessionId
+                }
+
                 val lux = _currentLux.value
                 val covered = latestCovered
                 val orientation = latestOrientation
@@ -190,7 +200,7 @@ class LightRecordingService : Service() {
                 val envLabel = FusionAnalytics.classifyEnvironment(lux, covered)
 
                 if (!covered && lux > FusionAnalytics.DIRECT_SUN_LUX) {
-                    highLuxDurationSec += 1
+                    highLuxDurationSec += (actualIntervalMs / 1000L).toInt().coerceAtLeast(1)
                 } else {
                     highLuxDurationSec = 0
                 }
@@ -214,27 +224,43 @@ class LightRecordingService : Service() {
                     azimuthDeg = orientation.azimuthDeg,
                     motionScore = motion,
                     batteryTempC = tempC,
-                    environmentLabel = envLabel
+                    environmentLabel = envLabel,
+                    sessionId = activeSessionId,
+                    sampleIntervalMs = actualIntervalMs
                 )
                 repository.insertReading(reading)
+                samplingPolicy.markSaved(lux)
+                lastSavedElapsedMs = nowElapsed
 
+                val mode = currentSamplingMode()
+                val targetIntervalMs = samplingPolicy.nextTargetIntervalMs(mode, lux, motion)
+                _currentIntervalMs.value = targetIntervalMs
+
+                val intervalTag = if (targetIntervalMs >= SamplingPolicy.ECO_INTERVAL_MS) "Eco 10s" else "1s"
                 val statusSuffix = when {
-                    covered -> "Covered"
+                    covered -> "Covered • $intervalTag"
                     riskLevel == ThermalRiskLevel.HIGH -> "Thermal Risk!"
                     preferences.alertEnabled && lux > preferences.thresholdLux -> "Above threshold"
-                    else -> envLabel
+                    else -> "$envLabel • $intervalTag"
                 }
                 updateNotification(formatNotificationLux(lux, statusSuffix))
 
-                nextTickElapsed += SAMPLING_INTERVAL_MS
-                val now = SystemClock.elapsedRealtime()
-                if (now - nextTickElapsed > SAMPLING_INTERVAL_MS) {
-                    nextTickElapsed = now + SAMPLING_INTERVAL_MS
+                var waitedMs = 0L
+                while (isActive && waitedMs < targetIntervalMs) {
+                    delay(SamplingPolicy.STRICT_INTERVAL_MS)
+                    waitedMs += SamplingPolicy.STRICT_INTERVAL_MS
+                    if (samplingPolicy.shouldWakeEarly(currentSamplingMode(), _currentLux.value, latestMotionScore)) {
+                        break
+                    }
                 }
-                val delayMs = (nextTickElapsed - now).coerceAtLeast(0L)
-                delay(delayMs)
             }
         }
+    }
+
+    private fun currentSamplingMode(): SamplingMode {
+        return preferences.samplingModeName
+            ?.let { name -> SamplingMode.entries.firstOrNull { it.name == name } }
+            ?: SamplingMode.STRICT_1S
     }
 
     private fun cancelSensorJobs() {
@@ -248,6 +274,7 @@ class LightRecordingService : Service() {
         cancelSensorJobs()
         _isRunning.value = false
         _hasReading.value = false
+        _currentIntervalMs.value = SamplingPolicy.STRICT_INTERVAL_MS
         highLuxDurationSec = 0
         releaseWakeLock()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -259,6 +286,7 @@ class LightRecordingService : Service() {
         cancelSensorJobs()
         _isRunning.value = false
         _hasReading.value = false
+        _currentIntervalMs.value = SamplingPolicy.STRICT_INTERVAL_MS
         releaseWakeLock()
         serviceScope.cancel()
         super.onDestroy()
@@ -348,7 +376,7 @@ class LightRecordingService : Service() {
 
     private fun formatNotificationLux(lux: Float, suffix: String?): String {
         return if (suffix.isNullOrBlank()) {
-            String.format(Locale.getDefault(), "%.1f lux • Sampling every 1s", lux)
+            String.format(Locale.getDefault(), "%.1f lux • Sampling", lux)
         } else {
             String.format(Locale.getDefault(), "%.1f lux • %s", lux, suffix)
         }
@@ -362,7 +390,6 @@ class LightRecordingService : Service() {
 
         private const val REQUEST_CODE_OPEN = 100
         private const val REQUEST_CODE_STOP = 101
-        private const val SAMPLING_INTERVAL_MS = 1_000L
         private const val MAX_WAKE_LOCK_MS = 12 * 60 * 60 * 1000L
 
         private val _isRunning = MutableStateFlow(false)
@@ -373,6 +400,9 @@ class LightRecordingService : Service() {
 
         private val _hasReading = MutableStateFlow(false)
         val hasReading: StateFlow<Boolean> = _hasReading.asStateFlow()
+
+        private val _currentIntervalMs = MutableStateFlow(SamplingPolicy.STRICT_INTERVAL_MS)
+        val currentIntervalMs: StateFlow<Long> = _currentIntervalMs.asStateFlow()
 
         fun start(context: Context) {
             val intent = Intent(context, LightRecordingService::class.java).apply {
