@@ -5,9 +5,11 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +59,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -69,6 +72,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -82,6 +88,7 @@ import com.example.lightsensorapp.data.model.SparklineOverlay
 import com.example.lightsensorapp.data.model.StabilityStatus
 import com.example.lightsensorapp.data.model.ThermalRiskLevel
 import com.example.lightsensorapp.data.model.TimeWindow
+import com.example.lightsensorapp.data.preferences.AppPreferences
 import com.example.lightsensorapp.ui.theme.AlertContainerDark
 import com.example.lightsensorapp.ui.theme.AlertContainerLight
 import com.example.lightsensorapp.ui.theme.AlertRed
@@ -110,6 +117,12 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
     val isDark = isSystemInDarkTheme()
 
     val currentLux by viewModel.currentLux.collectAsState()
+    val rawLux by viewModel.rawLux.collectAsState()
+    val calibrationMultiplier by viewModel.calibrationMultiplier.collectAsState()
+    val calibrationOffset by viewModel.calibrationOffset.collectAsState()
+    val isCalibrationActive by viewModel.isCalibrationActive.collectAsState()
+    val audioFinderEnabled by viewModel.audioFinderEnabled.collectAsState()
+    val audioFrequencyHz by viewModel.audioFrequencyHz.collectAsState()
     val hasReading by viewModel.hasReading.collectAsState()
     val isRecording by viewModel.isRecording.collectAsState()
     val isServiceRunning by viewModel.isServiceRunning.collectAsState()
@@ -143,6 +156,21 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
 
     var inspectedReading by remember { mutableStateOf<LightReading?>(null) }
     var thresholdInput by remember { mutableStateOf(formatThresholdInput(thresholdLux)) }
+    var calibrationExpanded by remember { mutableStateOf(false) }
+
+    // Stop Audio Light Finder automatically when app goes to background.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.setAudioFinderEnabled(false)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     LaunchedEffect(thresholdLux) {
         val currentParsed = thresholdInput.toFloatOrNull()
@@ -368,6 +396,22 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                             color = readoutTextColor
                         )
 
+                        if (isCalibrationActive && isSensorAvailable && hasReading) {
+                            val offsetSign = if (calibrationOffset >= 0f) "+" else ""
+                            Text(
+                                text = String.format(
+                                    locale,
+                                    "Raw: %.1f lux  •  Cal: %.2f× %s%.0f lx",
+                                    rawLux,
+                                    calibrationMultiplier,
+                                    offsetSign,
+                                    calibrationOffset
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
                         Spacer(modifier = Modifier.height(8.dp))
 
                         // Environment + Battery Temp pills
@@ -524,6 +568,65 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(text = "Export", maxLines = 1)
                         }
+                    }
+                }
+            }
+
+            // 2b. Audio "Geiger / Pitch" Light Finder Toggle
+            item(key = "audio_light_finder") {
+                val activeColor = OverlayMotionCyan
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (audioFinderEnabled) {
+                            activeColor.copy(alpha = if (isDark) 0.20f else 0.12f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        }
+                    ),
+                    border = if (audioFinderEnabled) {
+                        BorderStroke(1.5.dp, activeColor.copy(alpha = 0.75f))
+                    } else {
+                        null
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "Audio Light Finder",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                if (audioFinderEnabled) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    StatusPill(
+                                        text = String.format(locale, "%.0f Hz", audioFrequencyHz),
+                                        backgroundColor = activeColor.copy(alpha = 0.22f),
+                                        contentColor = activeColor
+                                    )
+                                }
+                            }
+                            Text(
+                                text = if (audioFinderEnabled) {
+                                    "Continuous pitch tone active (220–1,760 Hz). Auto-mutes in background."
+                                } else {
+                                    "Sweeps pitch smoothly with brightness to locate light peaks by ear."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = audioFinderEnabled,
+                            enabled = isSensorAvailable,
+                            onCheckedChange = { viewModel.setAudioFinderEnabled(it) }
+                        )
                     }
                 }
             }
@@ -1046,7 +1149,179 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                 }
             }
 
-            // 6. Settings Card: Pocket Guard, Background Recording, Threshold Alert
+            // 6. Collapsible Calibration Card
+            item(key = "calibration_card") {
+                val offsetSign = if (calibrationOffset >= 0f) "+" else ""
+                val badgeText = if (isCalibrationActive) {
+                    String.format(locale, "%.2f× %s%.0f lx", calibrationMultiplier, offsetSign, calibrationOffset)
+                } else {
+                    "Default"
+                }
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    border = if (isCalibrationActive) {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
+                    } else {
+                        null
+                    },
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { calibrationExpanded = !calibrationExpanded }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = "Calibration",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                StatusPill(
+                                    text = badgeText,
+                                    backgroundColor = if (isCalibrationActive) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                    contentColor = if (isCalibrationActive) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                            Text(
+                                text = if (calibrationExpanded) "Hide" else "Adjust",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        AnimatedVisibility(visible = calibrationExpanded) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                HorizontalDivider()
+
+                                Text(
+                                    text = "Formula: calibrated = max(0, raw × multiplier + offset)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                // Multiplier control (0.50x .. 2.00x)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Multiplier",
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    Text(
+                                        text = String.format(locale, "%.2f×", calibrationMultiplier),
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val stepped = ((calibrationMultiplier * 20f).toInt() - 1) / 20f
+                                            viewModel.setCalibrationMultiplier(stepped)
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) { Text("−") }
+                                    Slider(
+                                        value = calibrationMultiplier,
+                                        onValueChange = { viewModel.setCalibrationMultiplier(it) },
+                                        valueRange = AppPreferences.MIN_CALIBRATION_MULTIPLIER..AppPreferences.MAX_CALIBRATION_MULTIPLIER,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OutlinedButton(
+                                        onClick = {
+                                            val stepped = ((calibrationMultiplier * 20f).toInt() + 1) / 20f
+                                            viewModel.setCalibrationMultiplier(stepped)
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) { Text("+") }
+                                }
+
+                                // Zero Offset control (-50 .. +50 lux)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Zero Offset",
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    Text(
+                                        text = String.format(locale, "%s%.0f lux", offsetSign, calibrationOffset),
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { viewModel.setCalibrationOffset(calibrationOffset - 1f) },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) { Text("−") }
+                                    Slider(
+                                        value = calibrationOffset,
+                                        onValueChange = { viewModel.setCalibrationOffset(it) },
+                                        valueRange = AppPreferences.MIN_CALIBRATION_OFFSET..AppPreferences.MAX_CALIBRATION_OFFSET,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OutlinedButton(
+                                        onClick = { viewModel.setCalibrationOffset(calibrationOffset + 1f) },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) { Text("+") }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    TextButton(
+                                        onClick = { viewModel.resetCalibration() },
+                                        enabled = isCalibrationActive
+                                    ) {
+                                        Text("Reset to Default")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 7. Settings Card: Pocket Guard, Background Recording, Threshold Alert
             item(key = "settings_card") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),

@@ -2,6 +2,7 @@ package com.example.lightsensorapp.data.preferences
 
 import android.content.Context
 import android.content.SharedPreferences
+import kotlin.math.abs
 
 class AppPreferences(context: Context) {
     private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences(
@@ -29,6 +30,26 @@ class AppPreferences(context: Context) {
         get() = prefs.getString(KEY_SELECTED_PRESET, null)
         set(value) = prefs.edit().putString(KEY_SELECTED_PRESET, value).apply()
 
+    var calibrationMultiplier: Float
+        get() = prefs.getFloat(KEY_CALIBRATION_MULTIPLIER, DEFAULT_CALIBRATION_MULTIPLIER)
+            .coerceIn(MIN_CALIBRATION_MULTIPLIER, MAX_CALIBRATION_MULTIPLIER)
+        set(value) = prefs.edit()
+            .putFloat(
+                KEY_CALIBRATION_MULTIPLIER,
+                value.coerceIn(MIN_CALIBRATION_MULTIPLIER, MAX_CALIBRATION_MULTIPLIER)
+            )
+            .apply()
+
+    var calibrationOffset: Float
+        get() = prefs.getFloat(KEY_CALIBRATION_OFFSET, DEFAULT_CALIBRATION_OFFSET)
+            .coerceIn(MIN_CALIBRATION_OFFSET, MAX_CALIBRATION_OFFSET)
+        set(value) = prefs.edit()
+            .putFloat(
+                KEY_CALIBRATION_OFFSET,
+                value.coerceIn(MIN_CALIBRATION_OFFSET, MAX_CALIBRATION_OFFSET)
+            )
+            .apply()
+
     companion object {
         private const val PREFS_NAME = "light_sensor_prefs"
         private const val KEY_ALERT_ENABLED = "alert_enabled"
@@ -36,6 +57,25 @@ class AppPreferences(context: Context) {
         private const val KEY_BACKGROUND_RECORDING = "background_recording_enabled"
         private const val KEY_IGNORE_COVERED = "ignore_covered_readings"
         private const val KEY_SELECTED_PRESET = "selected_preset"
+        private const val KEY_CALIBRATION_MULTIPLIER = "calibration_multiplier"
+        private const val KEY_CALIBRATION_OFFSET = "calibration_offset"
+
         const val DEFAULT_THRESHOLD_LUX = 500f
+        const val DEFAULT_CALIBRATION_MULTIPLIER = 1.0f
+        const val MIN_CALIBRATION_MULTIPLIER = 0.5f
+        const val MAX_CALIBRATION_MULTIPLIER = 2.0f
+        const val DEFAULT_CALIBRATION_OFFSET = 0.0f
+        const val MIN_CALIBRATION_OFFSET = -50.0f
+        const val MAX_CALIBRATION_OFFSET = 50.0f
+
+        fun applyCalibration(rawLux: Float, multiplier: Float, offset: Float): Float {
+            if (rawLux.isNaN() || !rawLux.isFinite()) return 0f
+            return ((rawLux * multiplier) + offset).coerceAtLeast(0f)
+        }
+
+        fun isCalibrationActive(multiplier: Float, offset: Float): Boolean {
+            return abs(multiplier - DEFAULT_CALIBRATION_MULTIPLIER) >= 0.005f ||
+                abs(offset - DEFAULT_CALIBRATION_OFFSET) >= 0.05f
+        }
     }
 }

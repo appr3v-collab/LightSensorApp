@@ -119,14 +119,18 @@ class LightRecordingService : Service() {
         sensorJobs += serviceScope.launch {
             sensorManager.getLightSensorFlow()
                 .catch { /* Sensor stream ended */ }
-                .collect { lux ->
-                    if (!lux.isNaN() && lux.isFinite()) {
-                        val sanitized = lux.coerceAtLeast(0f)
-                        _currentLux.value = sanitized
+                .collect { raw ->
+                    if (!raw.isNaN() && raw.isFinite()) {
+                        val calibrated = AppPreferences.applyCalibration(
+                            rawLux = raw.coerceAtLeast(0f),
+                            multiplier = preferences.calibrationMultiplier,
+                            offset = preferences.calibrationOffset
+                        )
+                        _currentLux.value = calibrated
                         _hasReading.value = true
                         val suppressed = latestCovered && preferences.ignoreCoveredReadings
                         alertNotifier.evaluateThreshold(
-                            currentLux = sanitized,
+                            currentLux = calibrated,
                             thresholdLux = preferences.thresholdLux,
                             alertEnabled = preferences.alertEnabled,
                             suppressedByCover = suppressed

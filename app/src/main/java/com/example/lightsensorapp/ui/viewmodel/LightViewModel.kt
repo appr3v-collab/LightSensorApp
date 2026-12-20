@@ -6,6 +6,7 @@ import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.lightsensorapp.audio.AudioLightFinder
 import com.example.lightsensorapp.data.local.LightDatabase
 import com.example.lightsensorapp.data.model.LightReading
 import com.example.lightsensorapp.data.model.OrientationState
@@ -68,8 +69,39 @@ class LightViewModel(
     val isSensorAvailable: Boolean = sensorManager.isSensorAvailable
     val capabilities: SensorCapabilities = fusionMonitor.capabilities
 
+    private val _rawLux = MutableStateFlow(0f)
+    val rawLux: StateFlow<Float> = _rawLux.asStateFlow()
+
     private val _currentLux = MutableStateFlow(0f)
     val currentLux: StateFlow<Float> = _currentLux.asStateFlow()
+
+    private val _calibrationMultiplier = MutableStateFlow(preferences.calibrationMultiplier)
+    val calibrationMultiplier: StateFlow<Float> = _calibrationMultiplier.asStateFlow()
+
+    private val _calibrationOffset = MutableStateFlow(preferences.calibrationOffset)
+    val calibrationOffset: StateFlow<Float> = _calibrationOffset.asStateFlow()
+
+    val isCalibrationActive: StateFlow<Boolean> = combine(
+        _calibrationMultiplier,
+        _calibrationOffset
+    ) { multiplier, offset ->
+        AppPreferences.isCalibrationActive(multiplier, offset)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = AppPreferences.isCalibrationActive(
+            preferences.calibrationMultiplier,
+            preferences.calibrationOffset
+        )
+    )
+
+    private val audioLightFinder = AudioLightFinder()
+
+    private val _audioFinderEnabled = MutableStateFlow(false)
+    val audioFinderEnabled: StateFlow<Boolean> = _audioFinderEnabled.asStateFlow()
+
+    private val _audioFrequencyHz = MutableStateFlow(AudioLightFinder.MIN_FREQ_HZ.toFloat())
+    val audioFrequencyHz: StateFlow<Float> = _audioFrequencyHz.asStateFlow()
 
     private val _hasReading = MutableStateFlow(false)
     val hasReading: StateFlow<Boolean> = _hasReading.asStateFlow()
@@ -319,21 +351,16 @@ class LightViewModel(
         viewModelScope.launch {
             sensorManager.getLightSensorFlow()
                 .catch { /* Sensor stream ended or unavailable */ }
-                .collect { lux ->
-                    if (!lux.isNaN() && lux.isFinite()) {
-                        val sanitized = lux.coerceAtLeast(0f)
-                        _currentLux.value = sanitized
-                        _hasReading.value = true
-                        recordRollingSample(sanitized, _motionScore.value)
-                        if (!LightRecordingService.isRunning.value) {
-                            val suppressed = _isProximityCovered.value && _ignoreCoveredReadings.value
-                            alertNotifier.evaluateThreshold(
-                                currentLux = sanitized,
-                                thresholdLux = _thresholdLux.value,
-                                alertEnabled = _alertEnabled.value,
-                                suppressedByCover = suppressed
-                            )
-                        }
+                .collect { raw ->
+                    if (!raw.isNaN() && raw.isFinite()) {
+                        val sanitizedRaw = raw.coerceAtLeast(0f)
+                        _rawLux.value = sanitizedRaw
+                        val calibrated = AppPreferences.applyCalibration(
+                            rawLux = sanitizedRaw,
+                            multiplier = _calibrationMultiplier.value,
+                            offset = _calibrationOffset.value
+                        )
+                        applyCalibratedLux(calibrated)
                     }
                 }
         }
@@ -438,6 +465,87 @@ class LightViewModel(
     fun selectPreset(profile: PresetProfile) {
         _selectedPreset.value = profile
         preferences.selectedPresetName = profile.name
+    }
+
+    private fun applyCalibratedLux(calibrated: Float) {
+        _currentLux.value = calibrated
+        _hasReading.value = true
+        val freqHz = AudioLightFinder.luxToFrequencyHz(calibrated)
+        _audioFrequencyHz.value = freqHz
+        if (_audioFinderEnabled.value) {
+            audioLightFinder.setLux(calibrated)
+        }
+        recordRollingSample(calibrated, _motionScore.value)
+        if (!LightRecordingService.isRunning.value) {
+            val suppressed = _isProximityCovered.value && _ignoreCoveredReadings.value
+            alertNotifier.evaluateThreshold(
+                currentLux = calibrated,
+                thresholdLux = _thresholdLux.value,
+                alertEnabled = _alertEnabled.value,
+                suppressedByCover = suppressed
+            )
+        }
+    }
+
+    fun setCalibrationMultiplier(multiplier: Float) {
+        val clamped = multiplier.coerceIn(
+            AppPreferences.MIN_CALIBRATION_MULTIPLIER,
+            AppPreferences.MAX_CALIBRATION_MULTIPLIER
+        )
+        _calibrationMultiplier.value = clamped
+        preferences.calibrationMultiplier = clamped
+        if (_hasReading.value) {
+            val calibrated = AppPreferences.applyCalibration(
+                rawLux = _rawLux.value,
+                multiplier = clamped,
+                offset = _calibrationOffset.value
+            )
+            applyCalibratedLux(calibrated)
+        }
+    }
+
+    fun setCalibrationOffset(offset: Float) {
+        val clamped = offset.coerceIn(
+            AppPreferences.MIN_CALIBRATION_OFFSET,
+            AppPreferences.MAX_CALIBRATION_OFFSET
+        )
+        _calibrationOffset.value = clamped
+        preferences.calibrationOffset = clamped
+        if (_hasReading.value) {
+            val calibrated = AppPreferences.applyCalibration(
+                rawLux = _rawLux.value,
+                multiplier = _calibrationMultiplier.value,
+                offset = clamped
+            )
+            applyCalibratedLux(calibrated)
+        }
+    }
+
+    fun resetCalibration() {
+        _calibrationMultiplier.value = AppPreferences.DEFAULT_CALIBRATION_MULTIPLIER
+        _calibrationOffset.value = AppPreferences.DEFAULT_CALIBRATION_OFFSET
+        preferences.calibrationMultiplier = AppPreferences.DEFAULT_CALIBRATION_MULTIPLIER
+        preferences.calibrationOffset = AppPreferences.DEFAULT_CALIBRATION_OFFSET
+        if (_hasReading.value) {
+            applyCalibratedLux(_rawLux.value)
+        }
+    }
+
+    fun setAudioFinderEnabled(enabled: Boolean) {
+        if (!isSensorAvailable && enabled) return
+        if (_audioFinderEnabled.value == enabled) return
+        _audioFinderEnabled.value = enabled
+        if (enabled) {
+            val lux = _currentLux.value
+            _audioFrequencyHz.value = AudioLightFinder.luxToFrequencyHz(lux)
+            audioLightFinder.start(lux)
+        } else {
+            audioLightFinder.stop()
+        }
+    }
+
+    fun toggleAudioFinder() {
+        setAudioFinderEnabled(!_audioFinderEnabled.value)
     }
 
     fun setIgnoreCoveredReadings(ignore: Boolean) {
@@ -604,6 +712,8 @@ class LightViewModel(
     }
 
     override fun onCleared() {
+        audioLightFinder.stop()
+        _audioFinderEnabled.value = false
         stopLocalRecording()
         super.onCleared()
     }
