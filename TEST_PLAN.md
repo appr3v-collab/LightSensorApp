@@ -34,6 +34,8 @@
 | `F-11` | Audio Light Finder | `ENV-A`, media volume up | Toggle **Audio Light Finder** ON; cover sensor then expose to bright light; toggle OFF | Smooth continuous pitch sweep (`220 Hz` dark → `1,760 Hz` bright) without clicks/pops; live `Hz` pill updates; clean fade-out on stop. | `[ ]` |
 | `F-12` | Polar Light Compass Radar | `ENV-A`, **Spatial & DLI** tab | Slowly rotate phone 360° near a window; tap **Reset Radar** | Red needle follows live heading; Amber (peak) & Cyan (avg) wedges populate sectors; peak direction & coverage update; **Reset Radar** clears radar without deleting Room DB rows. | `[ ]` |
 | `F-13` | DLI & 24h Exposure Chart | Recorded samples spanning ≥ 2 hours | Open **Spatial & DLI** tab; toggle `Avg Lux` vs `Lux-Hours` | Bar chart renders 24 rolling hourly buckets with peak hour highlighted; `Total Lux-Hours` and `DLI` match formula check (`10,000 lx × 1h ≈ 0.666 mol/m²/d`). | `[ ]` |
+| `F-14` | Home Screen Widget | `ENV-A`, home screen | Place Light Sensor Monitor widget; tap **Start/Stop** and **Refresh** | Widget displays active session name, live lux, and environment state; Start/Stop button successfully toggles background recording service and updates button state. | `[ ]` |
+| `F-15` | Quick Settings Tile | `ENV-A`, Android notification shade | Add **Light Logger** tile to Quick Settings; tap tile | Tile toggles state between active (colored) and inactive (gray), starting or stopping 1-second background recording from anywhere on device. | `[ ]` |
 
 ---
 

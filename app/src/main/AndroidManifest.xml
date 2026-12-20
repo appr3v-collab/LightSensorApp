@@ -39,6 +39,28 @@
                 android:value="Continuous ambient light sensor logging to local database" />
         </service>
 
+        <service
+            android:name=".service.LightQuickSettingsTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_notification_light"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_CLICKED" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".widget.LightWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/light_widget_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

@@ -165,6 +165,16 @@ The selected preset persists across app restarts.
 ### Recorded History Log
 - Displays the latest 100 stored readings (newest first) with timestamp, covered indicator, environment label, compass direction, tilt angle, battery temperature, and calibrated lux.
 
+### Home Screen Widget
+1. Long-press your device home screen, select **Widgets**, and find **Light Sensor Monitor**.
+2. Place the widget (`110dp` minimum size, resizable horizontally and vertically).
+3. The widget displays the active session name, latest calibrated lux, environment status, and buttons to **Start/Stop** recording and **Refresh** readings.
+
+### Quick Settings Tile
+1. Swipe down twice from the top of your screen to open the full Quick Settings panel.
+2. Tap the edit pencil icon and drag the **Light Logger** tile into your active tiles.
+3. Tap the tile from anywhere on your phone to instantly toggle 1-second background recording on or off. Tile state updates automatically to active (colored) or inactive.
+
 ---
 
 ## 5. CSV Export Schema
