@@ -58,6 +58,14 @@ class AppPreferences(context: Context) {
         get() = prefs.getString(KEY_SAMPLING_MODE, null)
         set(value) = prefs.edit().putString(KEY_SAMPLING_MODE, value).apply()
 
+    var webhookUrl: String
+        get() = prefs.getString(KEY_WEBHOOK_URL, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_WEBHOOK_URL, value.trim()).apply()
+
+    var broadcastEnabled: Boolean
+        get() = prefs.getBoolean(KEY_BROADCAST_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_BROADCAST_ENABLED, value).apply()
+
     companion object {
         private const val PREFS_NAME = "light_sensor_prefs"
         private const val KEY_ALERT_ENABLED = "alert_enabled"
@@ -69,6 +77,8 @@ class AppPreferences(context: Context) {
         private const val KEY_CALIBRATION_OFFSET = "calibration_offset"
         private const val KEY_ACTIVE_SESSION_ID = "active_session_id"
         private const val KEY_SAMPLING_MODE = "sampling_mode"
+        private const val KEY_WEBHOOK_URL = "webhook_url"
+        private const val KEY_BROADCAST_ENABLED = "broadcast_enabled"
 
         const val DEFAULT_THRESHOLD_LUX = 500f
         const val DEFAULT_CALIBRATION_MULTIPLIER = 1.0f

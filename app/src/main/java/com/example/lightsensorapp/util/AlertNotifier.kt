@@ -17,6 +17,9 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.lightsensorapp.MainActivity
 import com.example.lightsensorapp.R
+import com.example.lightsensorapp.data.preferences.AppPreferences
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 
 class AlertNotifier(private val context: Context) {
@@ -80,14 +83,60 @@ class AlertNotifier(private val context: Context) {
                         thresholdLux
                     )
                 )
+                triggerWebhookAndBroadcast(currentLux, thresholdLux, true)
             }
             wasAboveThreshold = true
         } else if (wasAboveThreshold && currentLux <= hysteresisFloor) {
             wasAboveThreshold = false
             cancelAlertNotification()
+            triggerWebhookAndBroadcast(currentLux, thresholdLux, false)
         }
 
         return isExceeded
+    }
+
+    private fun triggerWebhookAndBroadcast(currentLux: Float, thresholdLux: Float, exceeded: Boolean) {
+        val prefs = AppPreferences(appContext)
+
+        if (prefs.broadcastEnabled) {
+            val intent = Intent("com.example.lightsensorapp.LUX_THRESHOLD_EVENT").apply {
+                putExtra("lux", currentLux)
+                putExtra("threshold", thresholdLux)
+                putExtra("exceeded", exceeded)
+                setPackage(appContext.packageName)
+            }
+            appContext.sendBroadcast(intent)
+        }
+
+        val urlStr = prefs.webhookUrl
+        if (urlStr.isNotBlank()) {
+            Thread {
+                try {
+                    val url = URL(urlStr)
+                    val conn = (url.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        setRequestProperty("Content-Type", "application/json; utf-8")
+                        doOutput = true
+                        connectTimeout = 3000
+                        readTimeout = 3000
+                    }
+                    val json = String.format(
+                        Locale.US,
+                        "{\"event\":\"lux_threshold\",\"lux\":%.2f,\"threshold\":%.2f,\"exceeded\":%b,\"timestamp_ms\":%d}",
+                        currentLux,
+                        thresholdLux,
+                        exceeded,
+                        System.currentTimeMillis()
+                    )
+                    conn.outputStream.use { os ->
+                        os.write(json.toByteArray(Charsets.UTF_8))
+                    }
+                    conn.responseCode
+                    conn.disconnect()
+                } catch (_: Exception) {
+                }
+            }.start()
+        }
     }
 
     fun evaluateThermalWarning(

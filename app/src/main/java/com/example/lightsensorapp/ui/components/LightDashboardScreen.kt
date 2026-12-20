@@ -131,6 +131,9 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
     val backgroundRecordingEnabled by viewModel.backgroundRecordingEnabled.collectAsState()
     val alertEnabled by viewModel.alertEnabled.collectAsState()
     val thresholdLux by viewModel.thresholdLux.collectAsState()
+    val webhookUrl by viewModel.webhookUrl.collectAsState()
+    val broadcastEnabled by viewModel.broadcastEnabled.collectAsState()
+    var webhookInput by remember(webhookUrl) { mutableStateOf(webhookUrl) }
     val isThresholdExceeded by viewModel.isThresholdExceeded.collectAsState()
     val isProximityCovered by viewModel.isProximityCovered.collectAsState()
     val ignoreCoveredReadings by viewModel.ignoreCoveredReadings.collectAsState()
@@ -1715,6 +1718,83 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                                 activeTrackColor = if (alertEnabled) warningColor else MaterialTheme.colorScheme.primary
                             )
                         )
+
+                        // Quick Lux Threshold Presets
+                        Text(
+                            text = "Quick Presets",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            val presets = listOf(
+                                "Dark Room (10 lx)" to 10f,
+                                "Screen Dim (50 lx)" to 50f,
+                                "Office Desk (400 lx)" to 400f,
+                                "Grow Light (2k lx)" to 2_000f,
+                                "Direct Sun (10k lx)" to 10_000f
+                            )
+                            items(presets.size) { index ->
+                                val (label, value) = presets[index]
+                                val selected = kotlin.math.abs(thresholdLux - value) < 1f
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = {
+                                        viewModel.setThresholdLux(value)
+                                        thresholdInput = formatThresholdInput(value)
+                                    },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                        // Webhook & Broadcast Automation
+                        Text(
+                            text = "Automation (Webhook & Broadcast)",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        OutlinedTextField(
+                            value = webhookInput,
+                            onValueChange = { webhookInput = it },
+                            label = { Text("Webhook URL (HTTP POST)") },
+                            placeholder = { Text("http://192.168.1.50:8123/api/webhook/...") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = { viewModel.setWebhookUrl(webhookInput) }) {
+                                Text("Save Webhook")
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Android Broadcast Intent",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Text(
+                                    text = "Broadcasts com.example.lightsensorapp.LUX_THRESHOLD_EVENT on threshold change.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = broadcastEnabled,
+                                onCheckedChange = { viewModel.setBroadcastEnabled(it) }
+                            )
+                        }
                     }
                 }
             }

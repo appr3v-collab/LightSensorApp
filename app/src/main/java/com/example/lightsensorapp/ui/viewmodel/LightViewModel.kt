@@ -254,6 +254,12 @@ class LightViewModel(
     private val _thresholdLux = MutableStateFlow(preferences.thresholdLux)
     val thresholdLux: StateFlow<Float> = _thresholdLux.asStateFlow()
 
+    private val _webhookUrl = MutableStateFlow(preferences.webhookUrl)
+    val webhookUrl: StateFlow<String> = _webhookUrl.asStateFlow()
+
+    private val _broadcastEnabled = MutableStateFlow(preferences.broadcastEnabled)
+    val broadcastEnabled: StateFlow<Boolean> = _broadcastEnabled.asStateFlow()
+
     val isThresholdExceeded: StateFlow<Boolean> = combine(
         _hasReading,
         _currentLux,
@@ -810,6 +816,16 @@ class LightViewModel(
                 suppressedByCover = _isProximityCovered.value && _ignoreCoveredReadings.value
             )
         }
+    }
+
+    fun setWebhookUrl(url: String) {
+        _webhookUrl.value = url
+        preferences.webhookUrl = url
+    }
+
+    fun setBroadcastEnabled(enabled: Boolean) {
+        _broadcastEnabled.value = enabled
+        preferences.broadcastEnabled = enabled
     }
 
     fun setBackgroundRecordingEnabled(enabled: Boolean) {

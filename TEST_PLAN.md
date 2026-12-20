@@ -36,6 +36,8 @@
 | `F-13` | DLI & 24h Exposure Chart | Recorded samples spanning ≥ 2 hours | Open **Spatial & DLI** tab; toggle `Avg Lux` vs `Lux-Hours` | Bar chart renders 24 rolling hourly buckets with peak hour highlighted; `Total Lux-Hours` and `DLI` match formula check (`10,000 lx × 1h ≈ 0.666 mol/m²/d`). | `[ ]` |
 | `F-14` | Home Screen Widget | `ENV-A`, home screen | Place Light Sensor Monitor widget; tap **Start/Stop** and **Refresh** | Widget displays active session name, live lux, and environment state; Start/Stop button successfully toggles background recording service and updates button state. | `[ ]` |
 | `F-15` | Quick Settings Tile | `ENV-A`, Android notification shade | Add **Light Logger** tile to Quick Settings; tap tile | Tile toggles state between active (colored) and inactive (gray), starting or stopping 1-second background recording from anywhere on device. | `[ ]` |
+| `F-16` | Quick Threshold Presets | `ENV-A`, Config & Log tab | Tap each preset chip (`Dark Room 10 lx`, `Screen Dim 50 lx`, `Office Desk 400 lx`, `Grow Light 2k lx`, `Direct Sun 10k lx`) | Threshold input text field and slider instantly update to the selected preset value (`10`, `50`, `400`, `2000`, `10000`). | `[ ]` |
+| `F-17` | Webhook & Broadcast Automation | `ENV-A`, Config & Log tab | Enter webhook URL, enable broadcast intent, trigger threshold crossing | When threshold is exceeded or cleared, Android Broadcast `com.example.lightsensorapp.LUX_THRESHOLD_EVENT` fires with extras and background HTTP POST fires to webhook URL with JSON payload. | `[ ]` |
 
 ---
 

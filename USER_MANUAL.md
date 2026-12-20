@@ -158,7 +158,12 @@ The selected preset persists across app restarts.
 ### Live Lux Threshold Alerts
 1. Toggle **Lux Threshold Alert** ON.
 2. Enter an exact threshold (`1` to `100,000 lux`) and tap **Apply**, or drag the slider.
-3. When calibrated lux exceeds the limit (and isn't suppressed by Pocket Guard):
+3. **Quick Threshold Presets:** Tap one-tap preset chips (`Dark Room 10 lx`, `Screen Dim 50 lx`, `Office Desk 400 lx`, `Grow Light 2k lx`, `Direct Sun 10k lx`) to instantly apply common real-world threshold targets.
+4. **Webhook & Android Broadcast Automation:**
+   - **Webhook URL:** Enter a local endpoint URL (e.g., Home Assistant or Node-RED) to automatically fire an HTTP POST JSON payload whenever threshold states change.
+   - **Android Broadcast Intent:** Enable to broadcast `com.example.lightsensorapp.LUX_THRESHOLD_EVENT` (containing `lux`, `threshold`, and `exceeded` extras) to other apps or automation receivers.
+   - Both integrations include an 8-second cooldown and 95% hysteresis floor to prevent notification/event spam.
+5. When calibrated lux exceeds the limit (and isn't suppressed by Pocket Guard):
    - Top bar, live readout card, sparkline, and matching history rows highlight in warning red.
    - A subtle one-shot vibration fires, and a notification posts (with 8-second cooldown and 95% hysteresis to prevent alert spam).
 
