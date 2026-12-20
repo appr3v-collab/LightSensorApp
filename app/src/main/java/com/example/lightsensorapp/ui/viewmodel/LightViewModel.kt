@@ -268,6 +268,51 @@ class LightViewModel(
     )
     val lightUnit: StateFlow<LightUnit> = _lightUnit.asStateFlow()
 
+    private val _nightComfortEnabled = MutableStateFlow(preferences.nightComfortEnabled)
+    val nightComfortEnabled: StateFlow<Boolean> = _nightComfortEnabled.asStateFlow()
+
+    private val _isNightComfortActive = MutableStateFlow(false)
+    val isNightComfortActive: StateFlow<Boolean> = _isNightComfortActive.asStateFlow()
+
+    private val _backupCadence = MutableStateFlow(preferences.backupCadence)
+    val backupCadence: StateFlow<String> = _backupCadence.asStateFlow()
+
+    private val _backupUri = MutableStateFlow(preferences.backupUriString)
+    val backupUri: StateFlow<String?> = _backupUri.asStateFlow()
+
+    private val _lastBackupTimestamp = MutableStateFlow(preferences.lastBackupTimestamp)
+    val lastBackupTimestamp: StateFlow<Long> = _lastBackupTimestamp.asStateFlow()
+
+    fun setNightComfortEnabled(enabled: Boolean) {
+        _nightComfortEnabled.value = enabled
+        preferences.nightComfortEnabled = enabled
+        if (!enabled) {
+            _isNightComfortActive.value = false
+        }
+    }
+
+    fun setBackupConfig(uri: Uri?, cadence: String) {
+        val uriStr = uri?.toString()
+        if (uri != null) {
+            runCatching {
+                appContext.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            _backupUri.value = uriStr
+            preferences.backupUriString = uriStr
+        }
+        _backupCadence.value = cadence
+        preferences.backupCadence = cadence
+
+        com.example.lightsensorapp.worker.WorkManagerHelper.scheduleAutoBackup(appContext, cadence, _backupUri.value)
+        _lastBackupTimestamp.value = preferences.lastBackupTimestamp
+        viewModelScope.launch {
+            _events.emit(UiEvent.ShowMessage("Auto-backup scheduled ($cadence)"))
+        }
+    }
+
     fun cycleLightUnit() {
         val next = _lightUnit.value.next()
         _lightUnit.value = next
@@ -492,6 +537,44 @@ class LightViewModel(
         }
         observeSecondarySensors()
         startLiveFusionTicker()
+        startNightComfortHysteresisTicker()
+    }
+
+    private fun startNightComfortHysteresisTicker() {
+        viewModelScope.launch {
+            var lowLuxStartMs = 0L
+            var highLuxStartMs = 0L
+            while (isActive) {
+                delay(1_000L)
+                val enabled = _nightComfortEnabled.value
+                if (!enabled || !isSensorAvailable) {
+                    if (_isNightComfortActive.value) _isNightComfortActive.value = false
+                    lowLuxStartMs = 0L
+                    highLuxStartMs = 0L
+                    continue
+                }
+
+                val lux = _currentLux.value
+                val now = elapsedRealtimeMs()
+
+                if (lux < 50f) {
+                    highLuxStartMs = 0L
+                    if (lowLuxStartMs == 0L) lowLuxStartMs = now
+                    else if (now - lowLuxStartMs >= 5_000L && !_isNightComfortActive.value) {
+                        _isNightComfortActive.value = true
+                    }
+                } else if (lux > 55f) {
+                    lowLuxStartMs = 0L
+                    if (highLuxStartMs == 0L) highLuxStartMs = now
+                    else if (now - highLuxStartMs >= 5_000L && _isNightComfortActive.value) {
+                        _isNightComfortActive.value = false
+                    }
+                } else {
+                    lowLuxStartMs = 0L
+                    highLuxStartMs = 0L
+                }
+            }
+        }
     }
 
     private fun observeLightSensor() {

@@ -70,6 +70,22 @@ class AppPreferences(context: Context) {
         get() = prefs.getString(KEY_LIGHT_UNIT, "LUX") ?: "LUX"
         set(value) = prefs.edit().putString(KEY_LIGHT_UNIT, value).apply()
 
+    var nightComfortEnabled: Boolean
+        get() = prefs.getBoolean(KEY_NIGHT_COMFORT_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_NIGHT_COMFORT_ENABLED, value).apply()
+
+    var backupCadence: String
+        get() = prefs.getString(KEY_BACKUP_CADENCE, "OFF") ?: "OFF"
+        set(value) = prefs.edit().putString(KEY_BACKUP_CADENCE, value).apply()
+
+    var backupUriString: String?
+        get() = prefs.getString(KEY_BACKUP_URI, null)
+        set(value) = prefs.edit().putString(KEY_BACKUP_URI, value).apply()
+
+    var lastBackupTimestamp: Long
+        get() = prefs.getLong(KEY_LAST_BACKUP_TIMESTAMP, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_BACKUP_TIMESTAMP, value).apply()
+
     companion object {
         private const val PREFS_NAME = "light_sensor_prefs"
         private const val KEY_ALERT_ENABLED = "alert_enabled"
@@ -84,6 +100,10 @@ class AppPreferences(context: Context) {
         private const val KEY_WEBHOOK_URL = "webhook_url"
         private const val KEY_BROADCAST_ENABLED = "broadcast_enabled"
         private const val KEY_LIGHT_UNIT = "light_unit"
+        private const val KEY_NIGHT_COMFORT_ENABLED = "night_comfort_enabled"
+        private const val KEY_BACKUP_CADENCE = "backup_cadence"
+        private const val KEY_BACKUP_URI = "backup_uri"
+        private const val KEY_LAST_BACKUP_TIMESTAMP = "last_backup_timestamp"
 
         const val DEFAULT_THRESHOLD_LUX = 500f
         const val DEFAULT_CALIBRATION_MULTIPLIER = 1.0f

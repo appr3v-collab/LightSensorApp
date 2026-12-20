@@ -24,7 +24,7 @@
    - [Pocket / Covered-Sensor Guard](#pocket--covered-sensor-guard)
    - [Background Recording (Foreground Service)](#background-recording-foreground-service)
    - [Live Lux Threshold Alerts](#live-lux-threshold-alerts)
-   - [Recorded History Log](#recorded-history-log)
+   - [Ambient-Adaptive Night-Comfort Theme & Automated Scheduled Backups](#ambient-adaptive-night-comfort-theme--automated-scheduled-backups)
 5. [CSV Export Schema](#5-csv-export-schema)
 6. [Missing Sensors & Graceful Fallbacks](#6-missing-sensors--graceful-fallbacks)
 7. [Troubleshooting](#7-troubleshooting)
@@ -181,6 +181,10 @@ The selected preset persists across app restarts.
 1. Swipe down twice from the top of your screen to open the full Quick Settings panel.
 2. Tap the edit pencil icon and drag the **Light Logger** tile into your active tiles.
 3. Tap the tile from anywhere on your phone to instantly toggle 1-second background recording on or off. Tile state updates automatically to active (colored) or inactive.
+
+### Ambient-Adaptive Night-Comfort Theme & Automated Scheduled Backups
+1. **Night-Comfort Auto-Theme:** Tap the moon/eye/sun icon in the TopAppBar to enable opt-in night-comfort auto-theme mode. When active and calibrated lux drops below 50 lx (with a 5-second hysteresis buffer to prevent flicker from brief shadows), the app smoothly switches to an ultra-low-glare OLED pure-black background (`#000000`) with warm amber/red-shifted text and chart accents (`#FFB347` / `#FF8C42`) to preserve night vision.
+2. **Automated Scheduled Backups:** Tap **Export** in the top bar, select **Schedule Auto-Backup**, choose your destination folder via Android's Storage Access Framework (`OpenDocumentTree`), and set a cadence (`Daily` or `Weekly`). WorkManager automatically writes timestamped `.csv` exports and summary report PNGs in the background. Last backup timestamp is displayed in the menu.
 
 ---
 

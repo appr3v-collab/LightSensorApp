@@ -10,6 +10,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -26,6 +27,17 @@ private val DarkColorScheme = darkColorScheme(
     onSurface = LightText
 )
 
+private val OledAmberColorScheme = darkColorScheme(
+    primary = Color(0xFFFFB347),
+    secondary = Color(0xFFFF8C42),
+    background = Color(0xFF000000),
+    surface = Color(0xFF0A0A0A),
+    onPrimary = Color(0xFF000000),
+    onSecondary = Color(0xFF000000),
+    onBackground = Color(0xFFFFB347),
+    onSurface = Color(0xFFFFB347)
+)
+
 private val LightColorScheme = lightColorScheme(
     primary = Purple40,
     secondary = PurpleGrey40,
@@ -36,9 +48,11 @@ private val LightColorScheme = lightColorScheme(
 fun LightSensorAppTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
+    nightComfortActive: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {
+        nightComfortActive -> OledAmberColorScheme
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)

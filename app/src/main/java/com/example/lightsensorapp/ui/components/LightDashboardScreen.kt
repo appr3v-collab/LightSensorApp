@@ -166,6 +166,18 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
     val isSensorAvailable = viewModel.isSensorAvailable
     val capabilities = viewModel.capabilities
 
+    val backupCadence by viewModel.backupCadence.collectAsState()
+    val lastBackupTimestamp by viewModel.lastBackupTimestamp.collectAsState()
+    var showBackupDialog by remember { mutableStateOf(false) }
+
+    val backupFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            viewModel.setBackupConfig(treeUri, if (backupCadence == "OFF") "DAILY" else backupCadence)
+        }
+    }
+
     val snackbarHostState = remember { SnackbarHostState() }
     val locale = remember { Locale.getDefault() }
     val timeFormatter = remember(locale) { SimpleDateFormat("HH:mm:ss", locale) }
@@ -314,6 +326,16 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                                 modifier = Modifier.size(20.dp)
                             )
                         }
+                    }
+                },
+                actions = {
+                    val nightComfortEnabled by viewModel.nightComfortEnabled.collectAsState()
+                    val nightComfortActive by viewModel.isNightComfortActive.collectAsState()
+                    IconButton(onClick = { viewModel.setNightComfortEnabled(!nightComfortEnabled) }) {
+                        Text(
+                            text = if (nightComfortActive) "🌙" else if (nightComfortEnabled) "👁" else "☀️",
+                            style = MaterialTheme.typography.titleMedium
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -658,6 +680,17 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                                 onClick = {
                                     exportMenuExpanded = false
                                     viewModel.exportActiveSessionPdf()
+                                }
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = {
+                                    val backupText = if (backupCadence == "OFF") "Schedule Auto-Backup" else "Backup ($backupCadence active)"
+                                    Text(backupText)
+                                },
+                                onClick = {
+                                    exportMenuExpanded = false
+                                    showBackupDialog = true
                                 }
                             )
                         }
@@ -2064,6 +2097,56 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                     TextButton(onClick = { showBookmarkDialog = false }) {
                         Text("Cancel")
                     }
+                }
+            }
+        )
+    }
+
+    if (showBackupDialog) {
+        var selectedCadence by remember { mutableStateOf(backupCadence) }
+        val lastBackupStr = if (lastBackupTimestamp > 0L) {
+            fullTimestampFormatter.format(Date(lastBackupTimestamp))
+        } else {
+            "Never"
+        }
+
+        AlertDialog(
+            onDismissRequest = { showBackupDialog = false },
+            title = { Text("Automated Scheduled Backups") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Automatically export CSV and summary report backups in the background using WorkManager.")
+                    Text("Last backup: $lastBackupStr", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("Cadence:", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("OFF", "DAILY", "WEEKLY").forEach { cad ->
+                            FilterChip(
+                                selected = selectedCadence == cad,
+                                onClick = { selectedCadence = cad },
+                                label = { Text(cad) }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showBackupDialog = false
+                        if (selectedCadence != "OFF") {
+                            backupFolderLauncher.launch(null)
+                        } else {
+                            viewModel.setBackupConfig(null, "OFF")
+                        }
+                    }
+                ) {
+                    Text(if (selectedCadence == "OFF") "Turn Off" else "Choose Folder & Enable")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBackupDialog = false }) {
+                    Text("Cancel")
                 }
             }
         )
