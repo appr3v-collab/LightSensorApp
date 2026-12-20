@@ -1,0 +1,1373 @@
+package com.example.lightsensorapp.ui.components
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.example.lightsensorapp.data.model.LightReading
+import com.example.lightsensorapp.data.model.PresetProfile
+import com.example.lightsensorapp.data.model.PresetStatus
+import com.example.lightsensorapp.data.model.SparklineOverlay
+import com.example.lightsensorapp.data.model.StabilityStatus
+import com.example.lightsensorapp.data.model.ThermalRiskLevel
+import com.example.lightsensorapp.data.model.TimeWindow
+import com.example.lightsensorapp.ui.theme.AlertContainerDark
+import com.example.lightsensorapp.ui.theme.AlertContainerLight
+import com.example.lightsensorapp.ui.theme.AlertRed
+import com.example.lightsensorapp.ui.theme.AlertRedBright
+import com.example.lightsensorapp.ui.theme.AmberPrimary
+import com.example.lightsensorapp.ui.theme.OverlayMotionCyan
+import com.example.lightsensorapp.ui.theme.OverlayTempCoral
+import com.example.lightsensorapp.ui.theme.OverlayTiltViolet
+import com.example.lightsensorapp.ui.theme.StatusCoveredSlate
+import com.example.lightsensorapp.ui.theme.StatusSteadyGreen
+import com.example.lightsensorapp.ui.theme.StatusSteadyGreenLight
+import com.example.lightsensorapp.ui.theme.ThermalCautionAmber
+import com.example.lightsensorapp.ui.viewmodel.LightViewModel
+import com.example.lightsensorapp.ui.viewmodel.UiEvent
+import com.example.lightsensorapp.util.CsvExporter
+import com.example.lightsensorapp.util.FusionAnalytics
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LightDashboardScreen(viewModel: LightViewModel) {
+    val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val isDark = isSystemInDarkTheme()
+
+    val currentLux by viewModel.currentLux.collectAsState()
+    val hasReading by viewModel.hasReading.collectAsState()
+    val isRecording by viewModel.isRecording.collectAsState()
+    val isServiceRunning by viewModel.isServiceRunning.collectAsState()
+    val backgroundRecordingEnabled by viewModel.backgroundRecordingEnabled.collectAsState()
+    val alertEnabled by viewModel.alertEnabled.collectAsState()
+    val thresholdLux by viewModel.thresholdLux.collectAsState()
+    val isThresholdExceeded by viewModel.isThresholdExceeded.collectAsState()
+    val isProximityCovered by viewModel.isProximityCovered.collectAsState()
+    val ignoreCoveredReadings by viewModel.ignoreCoveredReadings.collectAsState()
+    val orientation by viewModel.orientation.collectAsState()
+    val stabilityMetrics by viewModel.stabilityMetrics.collectAsState()
+    val thermalState by viewModel.thermalState.collectAsState()
+    val peakDirectional by viewModel.peakDirectionalReading.collectAsState()
+    val selectedPreset by viewModel.selectedPreset.collectAsState()
+    val presetEvaluation by viewModel.presetEvaluation.collectAsState()
+    val selectedWindow by viewModel.selectedWindow.collectAsState()
+    val selectedOverlay by viewModel.selectedOverlay.collectAsState()
+    val chartReadings by viewModel.chartReadings.collectAsState()
+    val windowStats by viewModel.windowStats.collectAsState()
+    val recentHistory by viewModel.recentHistory.collectAsState()
+    val totalReadingCount by viewModel.totalReadingCount.collectAsState()
+    val coveredReadingCount by viewModel.coveredReadingCount.collectAsState()
+    val isExporting by viewModel.isExporting.collectAsState()
+    val isSensorAvailable = viewModel.isSensorAvailable
+    val capabilities = viewModel.capabilities
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    val locale = remember { Locale.getDefault() }
+    val timeFormatter = remember(locale) { SimpleDateFormat("HH:mm:ss", locale) }
+    val fullTimestampFormatter = remember(locale) { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", locale) }
+
+    var inspectedReading by remember { mutableStateOf<LightReading?>(null) }
+    var thresholdInput by remember { mutableStateOf(formatThresholdInput(thresholdLux)) }
+
+    LaunchedEffect(thresholdLux) {
+        val currentParsed = thresholdInput.toFloatOrNull()
+        if (currentParsed == null || kotlin.math.abs(currentParsed - thresholdLux) >= 0.5f) {
+            thresholdInput = formatThresholdInput(thresholdLux)
+        }
+    }
+
+    LaunchedEffect(selectedWindow, chartReadings.isEmpty()) {
+        if (chartReadings.isEmpty()) {
+            inspectedReading = null
+        } else {
+            val currentId = inspectedReading?.id
+            if (currentId != null && chartReadings.none { it.id == currentId }) {
+                inspectedReading = null
+            }
+        }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                is UiEvent.ShareCsv -> {
+                    val shareIntent = CsvExporter.createShareIntent(event.uri, event.count)
+                    context.startActivity(shareIntent)
+                }
+                is UiEvent.ShowMessage -> {
+                    snackbarHostState.showSnackbar(event.message)
+                }
+            }
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { /* Visual warnings and vibration remain active even if denied. */ }
+
+    fun requestNotificationsIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    val warningColor = if (isDark) AlertRedBright else AlertRed
+    val warningContainerColor = if (isDark) AlertContainerDark else AlertContainerLight
+    val steadyGreen = if (isDark) StatusSteadyGreenLight else StatusSteadyGreen
+    val isHighThermalRisk = thermalState.riskLevel == ThermalRiskLevel.HIGH
+    val showCriticalVisual = isThresholdExceeded || isHighThermalRisk
+
+    val overlayColor = when (selectedOverlay) {
+        SparklineOverlay.MOTION -> OverlayMotionCyan
+        SparklineOverlay.TILT -> OverlayTiltViolet
+        SparklineOverlay.TEMP -> OverlayTempCoral
+        SparklineOverlay.NONE -> AmberPrimary
+    }
+
+    val readoutCardColor by animateColorAsState(
+        targetValue = when {
+            showCriticalVisual -> warningContainerColor
+            isProximityCovered -> StatusCoveredSlate.copy(alpha = if (isDark) 0.28f else 0.16f)
+            else -> MaterialTheme.colorScheme.surfaceVariant
+        },
+        label = "readoutCardColor"
+    )
+    val readoutTextColor by animateColorAsState(
+        targetValue = when {
+            showCriticalVisual -> warningColor
+            isProximityCovered -> StatusCoveredSlate
+            else -> MaterialTheme.colorScheme.primary
+        },
+        label = "readoutTextColor"
+    )
+    val topBarContainerColor by animateColorAsState(
+        targetValue = if (showCriticalVisual) warningContainerColor else MaterialTheme.colorScheme.primaryContainer,
+        label = "topBarColor"
+    )
+
+    fun applyThresholdInput() {
+        val parsed = thresholdInput.trim().replace(',', '.').toFloatOrNull()
+        if (parsed != null && parsed >= LightViewModel.MIN_THRESHOLD_LUX) {
+            viewModel.setThresholdLux(parsed)
+            thresholdInput = formatThresholdInput(parsed.coerceAtMost(LightViewModel.MAX_THRESHOLD_LUX))
+            focusManager.clearFocus()
+        } else {
+            thresholdInput = formatThresholdInput(thresholdLux)
+        }
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Light Sensor Monitor",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (showCriticalVisual) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = "Active warning",
+                                tint = warningColor,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = topBarContainerColor,
+                    titleContentColor = if (showCriticalVisual) {
+                        warningColor
+                    } else {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    }
+                )
+            )
+        }
+    ) { paddingValues ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Missing light sensor banner
+            if (!isSensorAvailable) {
+                item(key = "sensor_warning") {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "No physical light sensor (TYPE_LIGHT) detected on this device. Live monitoring and recording are disabled.",
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(16.dp),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            }
+
+            // 1. Live Lux Readout Card
+            item(key = "live_readout") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = readoutCardColor),
+                    border = when {
+                        showCriticalVisual -> BorderStroke(2.dp, warningColor)
+                        isProximityCovered -> BorderStroke(1.5.dp, StatusCoveredSlate)
+                        else -> null
+                    },
+                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            val indicatorColor = when {
+                                !isSensorAvailable -> MaterialTheme.colorScheme.error
+                                showCriticalVisual -> warningColor
+                                isProximityCovered -> StatusCoveredSlate
+                                isRecording -> Color(0xFF4CAF50)
+                                else -> MaterialTheme.colorScheme.outline
+                            }
+                            val statusText = when {
+                                !isSensorAvailable -> "Sensor Unavailable"
+                                isProximityCovered -> "Sensor Covered / Pocketed"
+                                isHighThermalRisk -> "Thermal Risk • Direct Sun"
+                                isThresholdExceeded && isServiceRunning -> "Alert • Background Recording"
+                                isThresholdExceeded -> "Alert • Threshold Exceeded"
+                                isServiceRunning -> "Recording in Background (1s)"
+                                isRecording -> "Recording (1s interval)"
+                                else -> "Idle"
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(indicatorColor)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = when {
+                                    showCriticalVisual -> warningColor
+                                    isProximityCovered -> StatusCoveredSlate
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        val readoutText = when {
+                            !isSensorAvailable -> "-- lux"
+                            !hasReading -> "Waiting..."
+                            else -> String.format(locale, "%.1f lux", currentLux)
+                        }
+                        Text(
+                            text = readoutText,
+                            style = MaterialTheme.typography.displayMedium.copy(
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = readoutTextColor
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        // Environment + Battery Temp pills
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            StatusPill(
+                                text = thermalState.environmentLabel,
+                                backgroundColor = if (isProximityCovered) {
+                                    StatusCoveredSlate.copy(alpha = 0.2f)
+                                } else {
+                                    MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
+                                },
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            )
+                            thermalState.batteryTempC?.let { tempC ->
+                                val isHot = tempC > FusionAnalytics.HIGH_TEMP_C
+                                StatusPill(
+                                    text = String.format(locale, "%.1f °C", tempC),
+                                    backgroundColor = if (isHot) {
+                                        warningColor.copy(alpha = 0.2f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
+                                    },
+                                    contentColor = if (isHot) warningColor else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+
+                        if (isProximityCovered) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = if (ignoreCoveredReadings) {
+                                    "Proximity triggered — excluded from stats & alerts."
+                                } else {
+                                    "Proximity triggered — reading flagged as covered."
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = StatusCoveredSlate
+                            )
+                        }
+
+                        if (isThresholdExceeded) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = null,
+                                    tint = warningColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = String.format(
+                                        locale,
+                                        "Exceeds %.0f lux threshold",
+                                        thresholdLux
+                                    ),
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = warningColor
+                                )
+                            }
+                        }
+
+                        if (thermalState.riskLevel != ThermalRiskLevel.NORMAL) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            val thermalColor = if (isHighThermalRisk) warningColor else ThermalCautionAmber
+                            val thermalMsg = when (thermalState.riskLevel) {
+                                ThermalRiskLevel.HIGH -> String.format(
+                                    locale,
+                                    "Direct sun (>10k lx for %ds) & battery %.1f°C!",
+                                    thermalState.highLuxDurationSec,
+                                    thermalState.batteryTempC ?: 0f
+                                )
+                                ThermalRiskLevel.ELEVATED -> String.format(
+                                    locale,
+                                    "Thermal caution: %.1f°C / %s",
+                                    thermalState.batteryTempC ?: 0f,
+                                    thermalState.environmentLabel
+                                )
+                                ThermalRiskLevel.NORMAL -> ""
+                            }
+                            Text(
+                                text = thermalMsg,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = thermalColor
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 2. Primary Controls: Start/Stop, Clear, Export
+            item(key = "controls") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            if (!isRecording && backgroundRecordingEnabled) {
+                                requestNotificationsIfNeeded()
+                            }
+                            viewModel.toggleRecording()
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isRecording) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+                        ),
+                        enabled = isSensorAvailable
+                    ) {
+                        Text(text = if (isRecording) "Stop" else "Start", maxLines = 1)
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            inspectedReading = null
+                            viewModel.clearReadings()
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        enabled = totalReadingCount > 0 || recentHistory.isNotEmpty()
+                    ) {
+                        Text(text = "Clear", maxLines = 1)
+                    }
+
+                    OutlinedButton(
+                        onClick = { viewModel.exportReadingsCsv() },
+                        modifier = Modifier.weight(1.1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        enabled = totalReadingCount > 0 && !isExporting
+                    ) {
+                        if (isExporting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(text = "Export", maxLines = 1)
+                        }
+                    }
+                }
+            }
+
+            // 3. Use-Case Preset Profiles selector & live status banner
+            item(key = "preset_profiles") {
+                val statusColor = when (presetEvaluation.status) {
+                    PresetStatus.PASS -> steadyGreen
+                    PresetStatus.ADJUST -> ThermalCautionAmber
+                    PresetStatus.WARNING -> warningColor
+                }
+                val bannerContainerColor by animateColorAsState(
+                    targetValue = when (presetEvaluation.status) {
+                        PresetStatus.PASS -> steadyGreen.copy(alpha = if (isDark) 0.18f else 0.11f)
+                        PresetStatus.ADJUST -> ThermalCautionAmber.copy(alpha = if (isDark) 0.20f else 0.12f)
+                        PresetStatus.WARNING -> warningContainerColor
+                    },
+                    label = "presetBannerColor"
+                )
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Use-Case Preset Profiles",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(
+                            items = PresetProfile.entries,
+                            key = { it.name }
+                        ) { profile ->
+                            FilterChip(
+                                selected = selectedPreset == profile,
+                                onClick = { viewModel.selectPreset(profile) },
+                                label = {
+                                    Text(
+                                        text = profile.shortLabel,
+                                        maxLines = 1
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = bannerContainerColor),
+                        border = BorderStroke(1.5.dp, statusColor.copy(alpha = 0.7f)),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = presetEvaluation.profile.fullTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                StatusPill(
+                                    text = presetEvaluation.status.label,
+                                    backgroundColor = statusColor.copy(alpha = 0.22f),
+                                    contentColor = statusColor
+                                )
+                            }
+
+                            Text(
+                                text = presetEvaluation.headline,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = statusColor
+                            )
+
+                            Text(
+                                text = presetEvaluation.keyMetric,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            presetEvaluation.tips.forEach { tip ->
+                                Text(
+                                    text = "• $tip",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Sensor Fusion Insights Card
+            item(key = "fusion_insights") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Sensor Fusion Insights",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+
+                        // Stability / Flicker Index row
+                        val stabilityColor = when (stabilityMetrics.status) {
+                            StabilityStatus.STEADY -> steadyGreen
+                            StabilityStatus.AMBIENT_FLICKER -> warningColor
+                            StabilityStatus.MOTION_INDUCED -> OverlayMotionCyan
+                            StabilityStatus.CALIBRATING -> MaterialTheme.colorScheme.outline
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = "Stability & Flicker Index",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = stabilityMetrics.detail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            StatusPill(
+                                text = "${stabilityMetrics.status.label} • ${stabilityMetrics.flickerIndex}/100",
+                                backgroundColor = stabilityColor.copy(alpha = 0.16f),
+                                contentColor = stabilityColor
+                            )
+                        }
+
+                        HorizontalDivider()
+
+                        // Directional Light Mapper row
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Orientation & Heading",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                val orientText = if (capabilities.hasOrientation) {
+                                    val pitchText = orientation.pitchDeg?.let {
+                                        String.format(locale, "%.0f°", it)
+                                    } ?: "--"
+                                    val headingText = if (orientation.azimuthDeg != null) {
+                                        String.format(
+                                            locale,
+                                            "%s (%.0f°)",
+                                            orientation.compassLabel,
+                                            orientation.azimuthDeg
+                                        )
+                                    } else {
+                                        "No compass"
+                                    }
+                                    "${orientation.postureLabel} • Tilt $pitchText • $headingText"
+                                } else {
+                                    "Orientation sensors unavailable"
+                                }
+                                Text(
+                                    text = orientText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                peakDirectional?.let { peak ->
+                                    val compass = FusionAnalytics.azimuthToCompass(peak.azimuthDeg)
+                                    val pitchStr = peak.pitchDeg?.let {
+                                        String.format(locale, "%.0f°", it)
+                                    } ?: "--"
+                                    Text(
+                                        text = String.format(
+                                            locale,
+                                            "Peak: %.0f lx (%s, tilt %s)",
+                                            peak.lux,
+                                            compass,
+                                            pitchStr
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            stabilityMetrics.motionScore?.let { ms ->
+                                StatusPill(
+                                    text = String.format(locale, "Motion %.0f", ms),
+                                    backgroundColor = OverlayMotionCyan.copy(alpha = 0.15f),
+                                    contentColor = OverlayMotionCyan
+                                )
+                            }
+                        }
+
+                        // Compact sensor capability note if any secondary sensor is missing
+                        if (!capabilities.hasProximity || !capabilities.hasCompass || !capabilities.hasMotion) {
+                            val missing = buildList {
+                                if (!capabilities.hasProximity) add("Proximity")
+                                if (!capabilities.hasCompass) add("Compass")
+                                if (!capabilities.hasMotion) add("Motion")
+                            }.joinToString(", ")
+                            Text(
+                                text = "Optional sensors unavailable: $missing (graceful fallback active)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 4. Session Statistics & Time-Window Selector
+            item(key = "stats_section") {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val scopeSuffix = if (ignoreCoveredReadings && coveredReadingCount > 0) {
+                            " • Excl. covered"
+                        } else {
+                            ""
+                        }
+                        Text(
+                            text = "Session Statistics (${selectedWindow.label}$scopeSuffix)",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = if (coveredReadingCount > 0) {
+                                "$totalReadingCount ($coveredReadingCount cov.)"
+                            } else {
+                                "Total: $totalReadingCount"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TimeWindow.entries.forEach { window ->
+                            FilterChip(
+                                selected = selectedWindow == window,
+                                onClick = { viewModel.selectWindow(window) },
+                                label = { Text(text = window.label, maxLines = 1) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        StatCard(
+                            label = "Min",
+                            value = windowStats.minLux?.let {
+                                String.format(locale, "%.1f lx", it)
+                            } ?: "--",
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatCard(
+                            label = "Max",
+                            value = windowStats.maxLux?.let {
+                                String.format(locale, "%.1f lx", it)
+                            } ?: "--",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        StatCard(
+                            label = "Average",
+                            value = windowStats.avgLux?.let {
+                                String.format(locale, "%.1f lx", it)
+                            } ?: "--",
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatCard(
+                            label = "Samples",
+                            value = windowStats.count.toString(),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // 5. Interactive Dual-Series Sparkline Card
+            item(key = "sparkline_card") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    border = if (isThresholdExceeded) {
+                        BorderStroke(1.5.dp, warningColor.copy(alpha = 0.7f))
+                    } else {
+                        null
+                    },
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp)
+                    ) {
+                        // Inspection pill or title
+                        if (inspectedReading != null) {
+                            val selected = inspectedReading!!
+                            val aboveThreshold = alertEnabled && !selected.proximityCovered && selected.lux > thresholdLux
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        color = when {
+                                            aboveThreshold -> warningContainerColor
+                                            selected.proximityCovered -> StatusCoveredSlate.copy(alpha = 0.2f)
+                                            else -> MaterialTheme.colorScheme.secondaryContainer
+                                        },
+                                        shape = MaterialTheme.shapes.small
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    val secondaryDetail = buildList {
+                                        if (selected.proximityCovered) add("Covered")
+                                        selected.motionScore?.let {
+                                            add(String.format(locale, "Motion %.0f", it))
+                                        }
+                                        selected.pitchDeg?.let {
+                                            add(String.format(locale, "Tilt %.0f°", it))
+                                        }
+                                        selected.batteryTempC?.let {
+                                            add(String.format(locale, "%.1f°C", it))
+                                        }
+                                    }.joinToString(" • ")
+                                    Text(
+                                        text = String.format(locale, "%.1f lux", selected.lux) +
+                                            if (selected.environmentLabel != "Unknown") "  (${selected.environmentLabel})" else "",
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = when {
+                                            aboveThreshold -> warningColor
+                                            selected.proximityCovered -> StatusCoveredSlate
+                                            else -> MaterialTheme.colorScheme.onSecondaryContainer
+                                        }
+                                    )
+                                    Text(
+                                        text = fullTimestampFormatter.format(Date(selected.timestamp)) +
+                                            if (secondaryDetail.isNotEmpty()) "  •  $secondaryDetail" else "",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { inspectedReading = null },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Clear selected point",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Sparkline (${selectedWindow.label})",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = if (chartReadings.isNotEmpty()) "Tap or drag to inspect" else "",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        // Secondary Overlay Selector Chips
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            SparklineOverlay.entries.forEach { overlay ->
+                                FilterChip(
+                                    selected = selectedOverlay == overlay,
+                                    onClick = { viewModel.selectOverlay(overlay) },
+                                    label = {
+                                        Text(
+                                            text = overlay.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        // Compact legend
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            LegendItem(
+                                color = if (isThresholdExceeded) warningColor else AmberPrimary,
+                                label = "Lux"
+                            )
+                            if (selectedOverlay != SparklineOverlay.NONE) {
+                                LegendItem(
+                                    color = overlayColor,
+                                    label = "${selectedOverlay.label} (dashed)"
+                                )
+                            }
+                            if (alertEnabled) {
+                                LegendItem(
+                                    color = warningColor,
+                                    label = String.format(locale, "Limit %.0f lx", thresholdLux)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        if (chartReadings.isNotEmpty()) {
+                            SparklineChart(
+                                readings = chartReadings,
+                                lineColor = AmberPrimary,
+                                fillColorStart = AmberPrimary.copy(alpha = 0.4f),
+                                fillColorEnd = AmberPrimary.copy(alpha = 0.0f),
+                                warningColor = warningColor,
+                                overlayColor = overlayColor,
+                                coveredColor = StatusCoveredSlate,
+                                selectedPointSurfaceColor = MaterialTheme.colorScheme.surface,
+                                thresholdLux = if (alertEnabled) thresholdLux else null,
+                                isAlertActive = isThresholdExceeded,
+                                overlay = selectedOverlay,
+                                selectedReadingId = inspectedReading?.id,
+                                onPointSelected = { reading -> inspectedReading = reading }
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = timeFormatter.format(Date(chartReadings.first().timestamp)),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = timeFormatter.format(Date(chartReadings.last().timestamp)),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(210.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (isSensorAvailable) {
+                                        "No recorded readings yet. Tap Start."
+                                    } else {
+                                        "No recorded readings available."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 6. Settings Card: Pocket Guard, Background Recording, Threshold Alert
+            item(key = "settings_card") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        // Pocket / Covered-Sensor Guard switch
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Ignore Covered Readings",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = if (capabilities.hasProximity) {
+                                        "Exclude pocketed/covered samples from stats & alerts."
+                                    } else {
+                                        "Proximity sensor unavailable on this device."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = ignoreCoveredReadings,
+                                enabled = capabilities.hasProximity,
+                                onCheckedChange = { viewModel.setIgnoreCoveredReadings(it) }
+                            )
+                        }
+
+                        HorizontalDivider()
+
+                        // Record in Background switch
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Record in Background",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = "Uses a foreground service notification to keep 1s multi-sensor sampling active.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = backgroundRecordingEnabled,
+                                onCheckedChange = { enabled ->
+                                    if (enabled) {
+                                        requestNotificationsIfNeeded()
+                                    }
+                                    viewModel.setBackgroundRecordingEnabled(enabled)
+                                }
+                            )
+                        }
+
+                        HorizontalDivider()
+
+                        // Live Threshold Alert toggle
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f).padding(end = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Notifications,
+                                    contentDescription = null,
+                                    tint = if (alertEnabled) warningColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        text = "Lux Threshold Alert",
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    Text(
+                                        text = "Highlights UI, vibrates, and notifies when lux exceeds limit.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = alertEnabled,
+                                onCheckedChange = { enabled ->
+                                    if (enabled) {
+                                        requestNotificationsIfNeeded()
+                                    }
+                                    viewModel.setAlertEnabled(enabled)
+                                }
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = thresholdInput,
+                                onValueChange = { value ->
+                                    if (value.isEmpty() || value.matches(Regex("^\\d{0,6}([.,]\\d{0,1})?$"))) {
+                                        thresholdInput = value
+                                    }
+                                },
+                                label = { Text("Threshold (lux)") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Decimal,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = { applyThresholdInput() }
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = { applyThresholdInput() }) {
+                                Text("Apply")
+                            }
+                        }
+
+                        val sliderMax = maxOf(2_000f, thresholdLux)
+                        Slider(
+                            value = thresholdLux.coerceIn(10f, sliderMax),
+                            onValueChange = { viewModel.setThresholdLux(it) },
+                            valueRange = 10f..sliderMax,
+                            colors = SliderDefaults.colors(
+                                thumbColor = if (alertEnabled) warningColor else MaterialTheme.colorScheme.primary,
+                                activeTrackColor = if (alertEnabled) warningColor else MaterialTheme.colorScheme.primary
+                            )
+                        )
+                    }
+                }
+            }
+
+            // 7. Recorded History Header
+            item(key = "history_header") {
+                val historyTitle = if (totalReadingCount > recentHistory.size) {
+                    "Recorded History (Latest ${recentHistory.size} of $totalReadingCount)"
+                } else {
+                    "Recorded History ($totalReadingCount)"
+                }
+                Text(
+                    text = historyTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+
+            // 8. Recorded History Rows
+            items(
+                items = recentHistory,
+                key = { it.id }
+            ) { reading ->
+                val aboveLimit = alertEnabled && !reading.proximityCovered && reading.lux > thresholdLux
+                val bgColor = when {
+                    aboveLimit -> warningContainerColor
+                    reading.proximityCovered -> StatusCoveredSlate.copy(alpha = if (isDark) 0.24f else 0.14f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(color = bgColor, shape = MaterialTheme.shapes.small)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = timeFormatter.format(Date(reading.timestamp)) +
+                                if (reading.proximityCovered) "  •  Covered" else "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (reading.proximityCovered) {
+                                StatusCoveredSlate
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                        )
+                        val meta = buildList {
+                            if (reading.environmentLabel != "Unknown") add(reading.environmentLabel)
+                            reading.azimuthDeg?.let { add(FusionAnalytics.azimuthToCompass(it)) }
+                            reading.pitchDeg?.let { add(String.format(locale, "%.0f°", it)) }
+                            reading.batteryTempC?.let { add(String.format(locale, "%.1f°C", it)) }
+                        }.joinToString(" • ")
+                        if (meta.isNotEmpty()) {
+                            Text(
+                                text = meta,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (aboveLimit) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = "Above threshold",
+                                tint = warningColor,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                        }
+                        Text(
+                            text = String.format(locale, "%.1f lux", reading.lux),
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = when {
+                                aboveLimit -> warningColor
+                                reading.proximityCovered -> StatusCoveredSlate
+                                else -> MaterialTheme.colorScheme.primary
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusPill(
+    text: String,
+    backgroundColor: Color,
+    contentColor: Color
+) {
+    Box(
+        modifier = Modifier
+            .background(backgroundColor, shape = RoundedCornerShape(12.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun LegendItem(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun StatCard(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.Start
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Bold
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+private fun formatThresholdInput(value: Float): String {
+    return if (value % 1f == 0f) {
+        value.toInt().toString()
+    } else {
+        String.format(Locale.US, "%.1f", value)
+    }
+}

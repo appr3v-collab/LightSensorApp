@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="action_stop">Stop</string>
+    <string name="alert_channel_description">Notifies when ambient light exceeds your configured threshold.</string>
+    <string name="alert_channel_name">Lux Threshold Alerts</string>
+    <string name="app_name">Light Sensor Monitor</string>
+    <string name="recording_channel_description">Shows live light level while recording in the background.</string>
+    <string name="recording_channel_name">Background Light Recording</string>
+    <style name="Theme.LightSensorApp" parent="android:Theme.Material.Light.NoActionBar"/>
+</resources>
