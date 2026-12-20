@@ -41,6 +41,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -107,6 +109,7 @@ import com.example.lightsensorapp.ui.theme.ThermalCautionAmber
 import com.example.lightsensorapp.ui.viewmodel.LightViewModel
 import com.example.lightsensorapp.ui.viewmodel.UiEvent
 import com.example.lightsensorapp.util.CsvExporter
+import com.example.lightsensorapp.util.SummaryReportGenerator
 import com.example.lightsensorapp.util.FusionAnalytics
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -168,6 +171,7 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
     var calibrationExpanded by remember { mutableStateOf(false) }
     var selectedTabIndex by remember { mutableStateOf(0) }
     var hourlyMetric by remember { mutableStateOf(HourlyChartMetric.AVG_LUX) }
+    var exportMenuExpanded by remember { mutableStateOf(false) }
 
     // Stop Audio Light Finder automatically when app goes to background.
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -206,6 +210,10 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
             when (event) {
                 is UiEvent.ShareCsv -> {
                     val shareIntent = CsvExporter.createShareIntent(event.uri, event.count)
+                    context.startActivity(shareIntent)
+                }
+                is UiEvent.ShareReport -> {
+                    val shareIntent = SummaryReportGenerator.createShareIntent(event.uri, event.title, event.mimeType, event.description)
                     context.startActivity(shareIntent)
                 }
                 is UiEvent.ShowMessage -> {
@@ -595,25 +603,53 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                         Text(text = "Clear", maxLines = 1)
                     }
 
-                    OutlinedButton(
-                        onClick = { viewModel.exportActiveSessionCsv() },
-                        modifier = Modifier.weight(1.1f),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                        enabled = totalReadingCount > 0 && !isExporting
-                    ) {
-                        if (isExporting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp
+                    Box(modifier = Modifier.weight(1.1f)) {
+                        OutlinedButton(
+                            onClick = { exportMenuExpanded = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                            enabled = totalReadingCount > 0 && !isExporting
+                        ) {
+                            if (isExporting) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Share,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(text = "Export", maxLines = 1)
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = exportMenuExpanded,
+                            onDismissRequest = { exportMenuExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Export CSV Data") },
+                                onClick = {
+                                    exportMenuExpanded = false
+                                    viewModel.exportActiveSessionCsv()
+                                }
                             )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Share,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
+                            DropdownMenuItem(
+                                text = { Text("Share Visual Summary (PNG)") },
+                                onClick = {
+                                    exportMenuExpanded = false
+                                    viewModel.exportActiveSessionPng()
+                                }
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(text = "Export", maxLines = 1)
+                            DropdownMenuItem(
+                                text = { Text("Share Audit Report (PDF)") },
+                                onClick = {
+                                    exportMenuExpanded = false
+                                    viewModel.exportActiveSessionPdf()
+                                }
+                            )
                         }
                     }
                 }

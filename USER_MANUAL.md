@@ -60,11 +60,15 @@
 - **Battery Temperature Pill:** Displays live device battery temperature (`°C`) from `ACTION_BATTERY_CHANGED`, highlighted red above `38.0°C`.
 - **Calibration Subtext:** Whenever calibration differs from default (`1.00×, +0 lx`), small subtext shows `Raw: <value> lux • Cal: <multiplier>× <offset> lx`.
 
-### 1-Second Recording, Clear & CSV Export
+### 1-Second Recording, Clear & Export Menu
 1. Tap **Start** to begin 1-second monotonic logging into Room. Each sample captures lux, proximity cover flag, pitch, compass azimuth, motion score, battery temperature, and environment label.
 2. Tap **Stop** to pause recording.
 3. Tap **Clear** to delete all stored Room readings and reset the polar radar.
-4. Tap **Export** to write all stored readings chronologically to a temporary CSV file in app cache (`exports/light_readings_<timestamp>.csv`) and open the Android share sheet via `FileProvider`. Export files older than 24 hours are automatically pruned.
+4. Tap **Export** to open the compact export menu featuring three choices:
+   - **Export CSV Data:** Writes multi-sensor rows chronologically to `cacheDir/exports/light_readings_<tag>_<timestamp>.csv` and opens Android share sheet via `FileProvider`.
+   - **Share Visual Summary (PNG):** Generates a crisp, high-contrast visual summary card (`cacheDir/exports/light_summary_<tag>_<timestamp>.png`) containing session name, time range, total samples, active preset, min/max/average in active unit, DLI, dominant environment classification, and rendered sparkline trend.
+   - **Share Audit Report (PDF):** Generates a professional audit report PDF (`cacheDir/exports/light_audit_<tag>_<timestamp>.pdf`) using native `PdfDocument` for archiving and formal sharing.
+   - Files older than 24 hours in `cacheDir/exports/` are automatically pruned.
 
 ### Audio "Geiger / Pitch" Light Finder
 1. Toggle **Audio Light Finder** ON in the **Monitor** tab.

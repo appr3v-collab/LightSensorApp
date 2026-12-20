@@ -29,6 +29,7 @@ import com.example.lightsensorapp.sensor.LightSensorManager
 import com.example.lightsensorapp.service.LightRecordingService
 import com.example.lightsensorapp.util.AlertNotifier
 import com.example.lightsensorapp.util.CsvExporter
+import com.example.lightsensorapp.util.SummaryReportGenerator
 import com.example.lightsensorapp.util.DailyLightSummary
 import com.example.lightsensorapp.util.FusionAnalytics
 import com.example.lightsensorapp.util.PolarRadarData
@@ -61,6 +62,7 @@ import java.util.Locale
 
 sealed interface UiEvent {
     data class ShareCsv(val uri: Uri, val count: Int, val label: String) : UiEvent
+    data class ShareReport(val uri: Uri, val title: String, val mimeType: String, val description: String) : UiEvent
     data class ShowMessage(val message: String) : UiEvent
 }
 
@@ -965,6 +967,59 @@ class LightViewModel(
 
     fun exportAllSessionsCsv() {
         exportCsvInternal(singleSessionId = null)
+    }
+
+    fun exportActiveSessionPng() {
+        exportReportInternal(singleSessionId = _activeSessionId.value, isPdf = false)
+    }
+
+    fun exportActiveSessionPdf() {
+        exportReportInternal(singleSessionId = _activeSessionId.value, isPdf = true)
+    }
+
+    private fun exportReportInternal(singleSessionId: Long?, isPdf: Boolean) {
+        if (_isExporting.value) return
+        viewModelScope.launch {
+            _isExporting.value = true
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val sessions = repository.getAllSessionsSnapshot()
+                    val namesMap = sessions.associate { it.id to it.name }
+                    val snapshot = if (singleSessionId != null) {
+                        repository.getAllReadingsForSessionSnapshot(singleSessionId)
+                    } else {
+                        repository.getAllReadingsSnapshot()
+                    }
+                    if (snapshot.isEmpty()) {
+                        null
+                    } else {
+                        val sessionName = if (singleSessionId != null) namesMap[singleSessionId] ?: "Session $singleSessionId" else "All Sessions"
+                        val tag = if (singleSessionId != null) namesMap[singleSessionId] ?: "session_$singleSessionId" else "all_sessions"
+                        val presetName = _selectedPreset.value.fullTitle
+                        val unit = _lightUnit.value
+
+                        val uri = if (isPdf) {
+                            SummaryReportGenerator.generatePdfReport(appContext, snapshot, sessionName, presetName, unit, tag)
+                        } else {
+                            SummaryReportGenerator.generatePngReport(appContext, snapshot, sessionName, presetName, unit, tag)
+                        }
+                        val title = if (isPdf) "Light Audit Report (PDF)" else "Visual Summary Report (PNG)"
+                        val mime = if (isPdf) "application/pdf" else "image/png"
+                        val desc = if (isPdf) "Exported professional audit report PDF for $sessionName." else "Exported high-contrast visual summary PNG for $sessionName."
+                        UiEvent.ShareReport(uri, title, mime, desc)
+                    }
+                }
+                if (result == null) {
+                    _events.emit(UiEvent.ShowMessage("No readings to export report yet."))
+                } else {
+                    _events.emit(result)
+                }
+            } catch (e: Exception) {
+                _events.emit(UiEvent.ShowMessage("Report export failed: ${e.message ?: "unknown error"}"))
+            } finally {
+                _isExporting.value = false
+            }
+        }
     }
 
     private fun exportCsvInternal(singleSessionId: Long?) {
