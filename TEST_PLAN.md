@@ -40,6 +40,8 @@
 | `F-17` | Webhook & Broadcast Automation | `ENV-A`, Config & Log tab | Enter webhook URL, enable broadcast intent, trigger threshold crossing | When threshold is exceeded or cleared, Android Broadcast `com.example.lightsensorapp.LUX_THRESHOLD_EVENT` fires with extras and background HTTP POST fires to webhook URL with JSON payload. | `[ ]` |
 | `F-18` | Visual Summary PNG Export | ≥ 10 recorded rows, active session | Tap **Export** button, select **Share Visual Summary (PNG)** from dropdown menu | Android share sheet opens via `FileProvider` with valid `image/png` URI; generated bitmap renders crisp session summary card containing session name, time range, total samples, active preset, min/max/average in active unit, DLI, dominant environment, and rendered sparkline trend. | `[ ]` |
 | `F-19` | Audit Report PDF Export | ≥ 10 recorded rows, active session | Tap **Export** button, select **Share Audit Report (PDF)** from dropdown menu | Android share sheet opens via `FileProvider` with valid `application/pdf` URI; generated `PdfDocument` produces professional A4 audit report layout containing complete session statistics and vector-drawn sparkline curve. | `[ ]` |
+| `F-20` | Sparkline Pinch-to-Zoom & Horizontal Pan | ≥ 20 recorded rows on sparkline | Pinch two fingers on sparkline (scale up to 10x), drag horizontally across samples, and tap **Reset Zoom** pill | Smooth pinch zoom and horizontal pan track gestures; subtle `Reset Zoom` pill appears when zoomed in (`> 1.05f`) and instantly restores default view when tapped. | `[ ]` |
+| `F-21` | Tap-to-Bookmark Event Markers & Pins | Recorded chart readings | Double-tap a sparkline point (or tap **Pin** on inspection pill), enter note or use quick preset ("Opened Curtains"), and export CSV | Bookmark dialog opens; saving displays confirmation; labeled vertical marker pin renders directly on Canvas sparkline; exported CSV includes `bookmark_note` column. | `[ ]` |
 
 ---
 
@@ -71,6 +73,7 @@
 | `EC-08` | Room v1 → v2 Migration | Install updated APK over `ENV-D` containing v1 rows | App launches with zero crash; all legacy rows preserved with defaults (`proximity_covered=0`, `environment_label='Unknown'`, nullable fusion fields); new rows populate all columns. | `[ ]` |
 | `EC-09` | Non-US Locale CSV Export | Switch device locale to German (`de_DE`) or French (`fr_FR`), export CSV | Numbers still use `.` decimal separator (`Locale.US`), never breaking CSV column parsing. | `[ ]` |
 | `EC-10` | DLI Gap Protection | Record 60s, pause 4 hours, record 60s | `Total Lux-Hours` integrates only the ~120s recorded (~2 min), NOT the 4-hour pause. | `[ ]` |
+| `EC-11` | Room v3 → v4 Migration (`bookmark_note`) | Install updated APK over a v3 database containing recorded rows | App launches without crash; existing rows retain data with `bookmark_note` as null; new bookmarks save and query correctly. | `[ ]` |
 
 ---
 

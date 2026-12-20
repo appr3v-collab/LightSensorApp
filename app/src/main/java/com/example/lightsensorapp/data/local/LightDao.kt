@@ -96,6 +96,9 @@ interface LightDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertReading(reading: LightReading): Long
 
+    @Query("UPDATE light_readings SET bookmark_note = :note WHERE id = :readingId")
+    suspend fun updateBookmarkNote(readingId: Long, note: String?)
+
     @Query("DELETE FROM light_readings WHERE session_id = :sessionId")
     suspend fun clearSessionReadings(sessionId: Long)
 

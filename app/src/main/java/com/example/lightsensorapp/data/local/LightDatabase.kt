@@ -11,7 +11,7 @@ import com.example.lightsensorapp.data.model.SessionEntity
 
 @Database(
     entities = [LightReading::class, SessionEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class LightDatabase : RoomDatabase() {
@@ -77,6 +77,12 @@ abstract class LightDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE light_readings ADD COLUMN bookmark_note TEXT")
+            }
+        }
+
         fun getDatabase(context: Context): LightDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -84,7 +90,7 @@ abstract class LightDatabase : RoomDatabase() {
                     LightDatabase::class.java,
                     "light_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                 INSTANCE = instance
                 instance

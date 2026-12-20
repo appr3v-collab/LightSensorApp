@@ -114,6 +114,10 @@ class LightRepository(
         refreshSessionStats(reading.sessionId)
     }
 
+    suspend fun updateBookmarkNote(readingId: Long, note: String?) {
+        lightDao.updateBookmarkNote(readingId, note)
+    }
+
     suspend fun refreshSessionStats(sessionId: Long) {
         val stats = lightDao.getStatsSnapshotForSession(sessionId)
         sessionDao.updateSessionStats(

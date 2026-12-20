@@ -104,12 +104,10 @@ The selected preset persists across app restarts.
 
 ### Interactive Dual-Series Sparkline & Touch Inspection
 1. **Toggle Overlay:** Select **Lux Only**, **Motion**, **Tilt Angle**, or **Temp °C** to overlay a normalized dashed secondary curve alongside the primary lux line.
-2. **Touch Inspection:** Tap any point or drag horizontally across the chart (without blocking vertical scrolling) to display a dashed crosshair, highlighted point markers, and a top pill showing:
-   - Exact date/time and lux value
-   - Environment label
-   - Motion score, tilt angle, battery temp, and covered status (if available)
-3. Tap the **×** button on the pill (or tap the same point again) to clear inspection.
-4. When **Lux Threshold Alert** is enabled, a dashed horizontal limit line appears across the chart, and the curve highlights in warning red whenever exceeded.
+2. **Touch Inspection:** Tap any point or drag horizontally across the chart (without blocking vertical scrolling) to display a dashed crosshair, highlighted point markers, and a top pill showing exact timestamp, lux value, environment, motion score, tilt angle, battery temp, and covered status.
+3. **Pinch-to-Zoom & Horizontal Pan:** Use two fingers to pinch-to-zoom (1.0x up to 10.0x zoom) and drag horizontally across historical samples when zoomed in. A subtle **Reset Zoom** pill appears in the top-right corner whenever zoomed in (`zoom > 1.05f`).
+4. **Tap-to-Bookmark Event Markers:** Double-tap any point on the sparkline (or tap the **Pin** button on the inspection pill) to open a lightweight dialog to label that exact timestamp (e.g., "Opened Curtains", "Desk Lamp On", "Cloud Cover"). Bookmarked readings draw labeled vertical marker pins directly on the Canvas sparkline.
+5. When **Lux Threshold Alert** is enabled, a dashed horizontal limit line appears across the chart, and the curve highlights in warning red whenever exceeded.
 
 ---
 
@@ -201,6 +199,7 @@ Each exported CSV file uses UTF-8 encoding, UTC ISO-8601 timestamps, and `Locale
 | `motion_score` | Float (`%.1f`) or empty | Normalized linear acceleration score (`0..100`) |
 | `battery_temp_c` | Float (`%.1f`) or empty | Device battery temperature in Celsius |
 | `environment_label` | String | Classified lighting zone (e.g., `Bright Office`) |
+| `bookmark_note` | String or empty | Optional user event bookmark note for the reading timestamp |
 
 ---
 

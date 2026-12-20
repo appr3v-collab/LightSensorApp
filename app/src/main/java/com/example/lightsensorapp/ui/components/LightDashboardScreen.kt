@@ -32,10 +32,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -56,6 +59,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -68,6 +72,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -167,6 +172,11 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
     val fullTimestampFormatter = remember(locale) { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", locale) }
 
     var inspectedReading by remember { mutableStateOf<LightReading?>(null) }
+    var sparklineZoom by remember { mutableFloatStateOf(1f) }
+    var sparklinePan by remember { mutableFloatStateOf(0f) }
+    var showBookmarkDialog by remember { mutableStateOf(false) }
+    var bookmarkTargetReading by remember { mutableStateOf<LightReading?>(null) }
+    var bookmarkNoteInput by remember { mutableStateOf("") }
     var thresholdInput by remember { mutableStateOf(formatThresholdInput(thresholdLux)) }
     var calibrationExpanded by remember { mutableStateOf(false) }
     var selectedTabIndex by remember { mutableStateOf(0) }
@@ -1099,15 +1109,40 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                IconButton(
-                                    onClick = { inspectedReading = null },
-                                    modifier = Modifier.size(28.dp)
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "Clear selected point",
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                                    OutlinedButton(
+                                        onClick = {
+                                            bookmarkTargetReading = selected
+                                            bookmarkNoteInput = selected.bookmarkNote ?: ""
+                                            showBookmarkDialog = true
+                                        },
+                                        modifier = Modifier.height(28.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Add,
+                                            contentDescription = "Pin Event",
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(2.dp))
+                                        Text(
+                                            text = if (selected.bookmarkNote.isNullOrBlank()) "Pin" else "Edit",
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { inspectedReading = null },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Clear selected point",
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
                             }
                         } else {
@@ -1121,7 +1156,7 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                                     style = MaterialTheme.typography.titleSmall
                                 )
                                 Text(
-                                    text = if (chartReadings.isNotEmpty()) "Tap or drag to inspect" else "",
+                                    text = if (chartReadings.isNotEmpty()) "Double-tap to pin, pinch to zoom" else "",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1179,21 +1214,52 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                         Spacer(modifier = Modifier.height(6.dp))
 
                         if (chartReadings.isNotEmpty()) {
-                            SparklineChart(
-                                readings = chartReadings,
-                                lineColor = AmberPrimary,
-                                fillColorStart = AmberPrimary.copy(alpha = 0.4f),
-                                fillColorEnd = AmberPrimary.copy(alpha = 0.0f),
-                                warningColor = warningColor,
-                                overlayColor = overlayColor,
-                                coveredColor = StatusCoveredSlate,
-                                selectedPointSurfaceColor = MaterialTheme.colorScheme.surface,
-                                thresholdLux = if (alertEnabled) thresholdLux else null,
-                                isAlertActive = isThresholdExceeded,
-                                overlay = selectedOverlay,
-                                selectedReadingId = inspectedReading?.id,
-                                onPointSelected = { reading -> inspectedReading = reading }
-                            )
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                SparklineChart(
+                                    readings = chartReadings,
+                                    lineColor = AmberPrimary,
+                                    fillColorStart = AmberPrimary.copy(alpha = 0.4f),
+                                    fillColorEnd = AmberPrimary.copy(alpha = 0.0f),
+                                    warningColor = warningColor,
+                                    overlayColor = overlayColor,
+                                    coveredColor = StatusCoveredSlate,
+                                    selectedPointSurfaceColor = MaterialTheme.colorScheme.surface,
+                                    thresholdLux = if (alertEnabled) thresholdLux else null,
+                                    isAlertActive = isThresholdExceeded,
+                                    overlay = selectedOverlay,
+                                    selectedReadingId = inspectedReading?.id,
+                                    onPointSelected = { reading -> inspectedReading = reading },
+                                    onPointDoubleTapped = { reading ->
+                                        bookmarkTargetReading = reading
+                                        bookmarkNoteInput = reading.bookmarkNote ?: ""
+                                        showBookmarkDialog = true
+                                    },
+                                    currentZoom = sparklineZoom,
+                                    onZoomChanged = { sparklineZoom = it },
+                                    currentPan = sparklinePan,
+                                    onPanChanged = { sparklinePan = it }
+                                )
+                                if (sparklineZoom > 1.05f) {
+                                    Surface(
+                                        onClick = {
+                                            sparklineZoom = 1f
+                                            sparklinePan = 0f
+                                        },
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(8.dp),
+                                        shape = MaterialTheme.shapes.small,
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f),
+                                        tonalElevation = 2.dp
+                                    ) {
+                                        Text(
+                                            text = "Reset Zoom",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
                             Spacer(modifier = Modifier.height(4.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1936,6 +2002,71 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
             } // end Tab 2
             }
         }
+    }
+
+    if (showBookmarkDialog && bookmarkTargetReading != null) {
+        val target = bookmarkTargetReading!!
+        AlertDialog(
+            onDismissRequest = { showBookmarkDialog = false },
+            title = { Text("Bookmark Event Marker") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Timestamp: " + fullTimestampFormatter.format(Date(target.timestamp)) + "\nLux: " + String.format(locale, "%.1f", target.lux),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = bookmarkNoteInput,
+                        onValueChange = { bookmarkNoteInput = it },
+                        label = { Text("Event Note / Label") },
+                        placeholder = { Text("e.g. Opened Curtains, Desk Lamp On") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(text = "Quick Presets:", style = MaterialTheme.typography.labelSmall)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("Opened Curtains", "Desk Lamp On", "Cloud Cover", "Light Off").forEach { preset ->
+                            AssistChip(
+                                onClick = { bookmarkNoteInput = preset },
+                                label = { Text(preset, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.bookmarkReading(target.id, bookmarkNoteInput.trim().ifEmpty { null })
+                        showBookmarkDialog = false
+                    }
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!target.bookmarkNote.isNullOrBlank()) {
+                        TextButton(
+                            onClick = {
+                                viewModel.bookmarkReading(target.id, null)
+                                showBookmarkDialog = false
+                            },
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        ) {
+                            Text("Remove Pin")
+                        }
+                    }
+                    TextButton(onClick = { showBookmarkDialog = false }) {
+                        Text("Cancel")
+                    }
+                }
+            }
+        )
     }
 }
 

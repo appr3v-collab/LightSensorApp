@@ -961,6 +961,16 @@ class LightViewModel(
         }
     }
 
+    fun bookmarkReading(readingId: Long, note: String?) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                repository.updateBookmarkNote(readingId, note)
+            }
+            val msg = if (note.isNullOrBlank()) "Bookmark removed" else "Bookmarked: $note"
+            _events.emit(UiEvent.ShowMessage(msg))
+        }
+    }
+
     fun exportActiveSessionCsv() {
         exportCsvInternal(singleSessionId = _activeSessionId.value)
     }

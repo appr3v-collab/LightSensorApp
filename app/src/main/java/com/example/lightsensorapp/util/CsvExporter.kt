@@ -38,7 +38,7 @@ object CsvExporter {
 
         BufferedWriter(FileWriter(csvFile)).use { writer ->
             writer.write(
-                "timestamp_ms,iso_8601,lux,proximity_covered,pitch_deg,azimuth_deg,motion_score,battery_temp_c,environment_label,session_id,session_name,sample_interval_ms\n"
+                "timestamp_ms,iso_8601,lux,proximity_covered,pitch_deg,azimuth_deg,motion_score,battery_temp_c,environment_label,session_id,session_name,sample_interval_ms,bookmark_note\n"
             )
             readings.forEach { reading ->
                 val iso = Instant.ofEpochMilli(reading.timestamp).toString()
@@ -50,8 +50,9 @@ object CsvExporter {
                 val temp = formatOptional(reading.batteryTempC, "%.1f")
                 val env = escapeCsv(reading.environmentLabel)
                 val sessionName = escapeCsv(sessionNames[reading.sessionId] ?: "Session ${reading.sessionId}")
+                val bookmark = escapeCsv(reading.bookmarkNote ?: "")
                 writer.write(
-                    "${reading.timestamp},$iso,$lux,$covered,$pitch,$azimuth,$motion,$temp,$env,${reading.sessionId},$sessionName,${reading.sampleIntervalMs}\n"
+                    "${reading.timestamp},$iso,$lux,$covered,$pitch,$azimuth,$motion,$temp,$env,${reading.sessionId},$sessionName,${reading.sampleIntervalMs},$bookmark\n"
                 )
             }
         }

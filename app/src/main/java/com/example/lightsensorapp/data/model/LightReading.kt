@@ -29,7 +29,9 @@ data class LightReading(
     @ColumnInfo(name = "session_id", defaultValue = "1")
     val sessionId: Long = DEFAULT_SESSION_ID,
     @ColumnInfo(name = "sample_interval_ms", defaultValue = "1000")
-    val sampleIntervalMs: Long = DEFAULT_SAMPLE_INTERVAL_MS
+    val sampleIntervalMs: Long = DEFAULT_SAMPLE_INTERVAL_MS,
+    @ColumnInfo(name = "bookmark_note")
+    val bookmarkNote: String? = null
 ) {
     companion object {
         const val DEFAULT_SESSION_ID = 1L

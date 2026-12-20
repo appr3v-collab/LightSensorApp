@@ -3,6 +3,7 @@ package com.example.lightsensorapp.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
@@ -44,7 +46,12 @@ fun SparklineChart(
     isAlertActive: Boolean = false,
     overlay: SparklineOverlay = SparklineOverlay.NONE,
     selectedReadingId: Long? = null,
-    onPointSelected: (LightReading?) -> Unit = {}
+    onPointSelected: (LightReading?) -> Unit = {},
+    onPointDoubleTapped: (LightReading) -> Unit = {},
+    currentZoom: Float = 1f,
+    onZoomChanged: (Float) -> Unit = {},
+    currentPan: Float = 0f,
+    onPanChanged: (Float) -> Unit = {}
 ) {
     val displayedReadings = remember(readings) {
         val sorted = readings.sortedBy { it.timestamp }
@@ -56,9 +63,7 @@ fun SparklineChart(
             modifier = modifier
                 .fillMaxWidth()
                 .height(210.dp)
-        ) {
-            // Empty state canvas
-        }
+        ) {}
         return
     }
 
@@ -104,10 +109,16 @@ fun SparklineChart(
     val currentReadings by rememberUpdatedState(displayedReadings)
     val currentSelectedId by rememberUpdatedState(selectedReadingId)
     val currentOnPointSelected by rememberUpdatedState(onPointSelected)
+    val currentOnDoubleTapped by rememberUpdatedState(onPointDoubleTapped)
+    val currentZoomState by rememberUpdatedState(currentZoom)
+    val currentPanState by rememberUpdatedState(currentPan)
+    val currentOnZoomChanged by rememberUpdatedState(onZoomChanged)
+    val currentOnPanChanged by rememberUpdatedState(onPanChanged)
 
-    fun indexForX(touchX: Float, width: Float, count: Int): Int {
+    fun indexForX(touchX: Float, width: Float, count: Int, zoom: Float, pan: Float): Int {
         if (count <= 1 || width <= 0f) return 0
-        val fraction = (touchX / width).coerceIn(0f, 1f)
+        val adjustedX = (touchX + pan) / zoom
+        val fraction = (adjustedX / width).coerceIn(0f, 1f)
         return (fraction * (count - 1)).roundToInt().coerceIn(0, count - 1)
     }
 
@@ -122,32 +133,64 @@ fun SparklineChart(
             .height(210.dp)
             .onSizeChanged { canvasWidthPx = it.width.toFloat() }
             .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    val list = currentReadings
-                    if (list.isEmpty()) return@detectTapGestures
-                    val idx = indexForX(offset.x, canvasWidthPx, list.size)
-                    val tapped = list[idx]
-                    if (tapped.id == currentSelectedId) {
-                        currentOnPointSelected(null)
+                detectTransformGestures { _, pan, zoomChange, _ ->
+                    val newZoom = (currentZoomState * zoomChange).coerceIn(1f, 10f)
+                    currentOnZoomChanged(newZoom)
+                    if (newZoom <= 1.02f) {
+                        currentOnZoomChanged(1f)
+                        currentOnPanChanged(0f)
                     } else {
-                        currentOnPointSelected(tapped)
+                        val maxPan = canvasWidthPx * (newZoom - 1f)
+                        val newPan = (currentPanState - pan.x).coerceIn(0f, maxPan)
+                        currentOnPanChanged(newPan)
                     }
                 }
             }
             .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { offset ->
+                        val list = currentReadings
+                        if (list.isEmpty()) return@detectTapGestures
+                        val idx = indexForX(offset.x, canvasWidthPx, list.size, currentZoomState, currentPanState)
+                        val tapped = list[idx]
+                        if (tapped.id == currentSelectedId) {
+                            currentOnPointSelected(null)
+                        } else {
+                            currentOnPointSelected(tapped)
+                        }
+                    },
+                    onDoubleTap = { offset ->
+                        val list = currentReadings
+                        if (list.isEmpty()) return@detectTapGestures
+                        val idx = indexForX(offset.x, canvasWidthPx, list.size, currentZoomState, currentPanState)
+                        currentOnDoubleTapped(list[idx])
+                    }
+                )
+            }
+            .pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
-                        val list = currentReadings
-                        if (list.isEmpty()) return@detectHorizontalDragGestures
-                        val idx = indexForX(offset.x, canvasWidthPx, list.size)
-                        currentOnPointSelected(list[idx])
+                        if (currentZoomState > 1.05f) {
+                            // Pan during zoom
+                        } else {
+                            val list = currentReadings
+                            if (list.isEmpty()) return@detectHorizontalDragGestures
+                            val idx = indexForX(offset.x, canvasWidthPx, list.size, currentZoomState, currentPanState)
+                            currentOnPointSelected(list[idx])
+                        }
                     },
-                    onHorizontalDrag = { change, _ ->
+                    onHorizontalDrag = { change, dragAmount ->
                         change.consume()
-                        val list = currentReadings
-                        if (list.isEmpty()) return@detectHorizontalDragGestures
-                        val idx = indexForX(change.position.x, canvasWidthPx, list.size)
-                        currentOnPointSelected(list[idx])
+                        if (currentZoomState > 1.05f) {
+                            val maxPan = canvasWidthPx * (currentZoomState - 1f)
+                            val newPan = (currentPanState - dragAmount).coerceIn(0f, maxPan)
+                            currentOnPanChanged(newPan)
+                        } else {
+                            val list = currentReadings
+                            if (list.isEmpty()) return@detectHorizontalDragGestures
+                            val idx = indexForX(change.position.x, canvasWidthPx, list.size, currentZoomState, currentPanState)
+                            currentOnPointSelected(list[idx])
+                        }
                     }
                 )
             }
@@ -169,7 +212,7 @@ fun SparklineChart(
                 .coerceIn(verticalPadding, height - verticalPadding)
         }
 
-        // Subtle horizontal reference grid lines (max, mid, min)
+        // Grid lines
         val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
         listOf(
             verticalPadding,
@@ -185,7 +228,7 @@ fun SparklineChart(
             )
         }
 
-        // Threshold dashed reference line
+        // Threshold line
         if (thresholdLux != null) {
             val thresholdY = when {
                 thresholdLux > scaleMax -> verticalPadding
@@ -201,202 +244,187 @@ fun SparklineChart(
             )
         }
 
-        if (displayedReadings.size == 1) {
-            val cy = yForLux(displayedReadings[0].lux)
-            val cx = width / 2f
-            val pointColor = when {
-                displayedReadings[0].proximityCovered -> coveredColor
-                thresholdLux != null && displayedReadings[0].lux > thresholdLux -> warningColor
-                else -> activeLineColor
+        withTransform({
+            translate(left = -currentPanState, top = 0f)
+            scale(scaleX = currentZoomState, scaleY = 1f, pivot = Offset(0f, 0f))
+        }) {
+            if (displayedReadings.size == 1) {
+                val cy = yForLux(displayedReadings[0].lux)
+                val cx = width / 2f
+                val pointColor = when {
+                    displayedReadings[0].proximityCovered -> coveredColor
+                    thresholdLux != null && displayedReadings[0].lux > thresholdLux -> warningColor
+                    else -> activeLineColor
+                }
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(activeFillStart, activeFillEnd),
+                        startY = cy,
+                        endY = height
+                    ),
+                    topLeft = Offset(0f, cy),
+                    size = Size(width, height - cy)
+                )
+                drawLine(
+                    color = pointColor,
+                    start = Offset(0f, cy),
+                    end = Offset(width, cy),
+                    strokeWidth = 2.dp.toPx(),
+                    pathEffect = dashEffect
+                )
+                drawCircle(
+                    color = pointColor,
+                    radius = 5.dp.toPx(),
+                    center = Offset(cx, cy)
+                )
+                return@withTransform
             }
-            drawRect(
+
+            val stepX = width / (displayedReadings.size - 1)
+            val linePath = Path()
+            val fillPath = Path()
+            val points = ArrayList<Offset>(displayedReadings.size)
+
+            displayedReadings.forEachIndexed { index, reading ->
+                val x = index * stepX
+                val y = yForLux(reading.lux)
+                val pt = Offset(x, y)
+                points.add(pt)
+
+                if (index == 0) {
+                    linePath.moveTo(x, y)
+                    fillPath.moveTo(x, height)
+                    fillPath.lineTo(x, y)
+                } else {
+                    linePath.lineTo(x, y)
+                    fillPath.lineTo(x, y)
+                }
+
+                if (index == displayedReadings.size - 1) {
+                    fillPath.lineTo(x, height)
+                    fillPath.close()
+                }
+            }
+
+            drawPath(
+                path = fillPath,
                 brush = Brush.verticalGradient(
                     colors = listOf(activeFillStart, activeFillEnd),
-                    startY = cy,
+                    startY = verticalPadding,
                     endY = height
-                ),
-                topLeft = Offset(0f, cy),
-                size = Size(width, height - cy)
-            )
-            drawLine(
-                color = pointColor,
-                start = Offset(0f, cy),
-                end = Offset(width, cy),
-                strokeWidth = 2.dp.toPx(),
-                pathEffect = dashEffect
-            )
-            drawCircle(
-                color = pointColor.copy(alpha = 0.25f),
-                radius = 10.dp.toPx(),
-                center = Offset(cx, cy)
-            )
-            drawCircle(
-                color = pointColor,
-                radius = 5.dp.toPx(),
-                center = Offset(cx, cy)
-            )
-            return@Canvas
-        }
-
-        val stepX = width / (displayedReadings.size - 1)
-        val linePath = Path()
-        val fillPath = Path()
-        val points = ArrayList<Offset>(displayedReadings.size)
-
-        displayedReadings.forEachIndexed { index, reading ->
-            val x = index * stepX
-            val y = yForLux(reading.lux)
-            val pt = Offset(x, y)
-            points.add(pt)
-
-            if (index == 0) {
-                linePath.moveTo(x, y)
-                fillPath.moveTo(x, height)
-                fillPath.lineTo(x, y)
-            } else {
-                linePath.lineTo(x, y)
-                fillPath.lineTo(x, y)
-            }
-
-            if (index == displayedReadings.size - 1) {
-                fillPath.lineTo(x, height)
-                fillPath.close()
-            }
-        }
-
-        // Gradient fill beneath lux sparkline
-        drawPath(
-            path = fillPath,
-            brush = Brush.verticalGradient(
-                colors = listOf(activeFillStart, activeFillEnd),
-                startY = verticalPadding,
-                endY = height
-            )
-        )
-
-        // Primary Lux sparkline stroke
-        drawPath(
-            path = linePath,
-            color = activeLineColor,
-            style = Stroke(
-                width = 3.dp.toPx(),
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
-        )
-
-        // Secondary dual-series overlay line (Motion, Tilt Angle, or Battery Temp)
-        if (overlay != SparklineOverlay.NONE && nonNullOverlay.isNotEmpty()) {
-            val overlayPath = Path()
-            var started = false
-            overlayValues.forEachIndexed { index, rawVal ->
-                if (rawVal != null && !rawVal.isNaN() && rawVal.isFinite()) {
-                    val x = index * stepX
-                    val y = yForOverlay(rawVal)
-                    if (!started) {
-                        overlayPath.moveTo(x, y)
-                        started = true
-                    } else {
-                        overlayPath.lineTo(x, y)
-                    }
-                } else {
-                    started = false
-                }
-            }
-            drawPath(
-                path = overlayPath,
-                color = overlayColor.copy(alpha = 0.9f),
-                style = Stroke(
-                    width = 2.dp.toPx(),
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)
                 )
             )
-        }
 
-        // Marker dots for covered or over-threshold readings when dataset isn't overly dense
-        if (displayedReadings.size <= 140) {
+            drawPath(
+                path = linePath,
+                color = activeLineColor,
+                style = Stroke(
+                    width = 3.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+            )
+
+            if (overlay != SparklineOverlay.NONE && nonNullOverlay.isNotEmpty()) {
+                val overlayPath = Path()
+                var started = false
+                overlayValues.forEachIndexed { index, rawVal ->
+                    if (rawVal != null && !rawVal.isNaN() && rawVal.isFinite()) {
+                        val x = index * stepX
+                        val y = yForOverlay(rawVal)
+                        if (!started) {
+                            overlayPath.moveTo(x, y)
+                            started = true
+                        } else {
+                            overlayPath.lineTo(x, y)
+                        }
+                    } else {
+                        started = false
+                    }
+                }
+                drawPath(
+                    path = overlayPath,
+                    color = overlayColor.copy(alpha = 0.9f),
+                    style = Stroke(
+                        width = 2.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)
+                    )
+                )
+            }
+
+            // Bookmark Event Marker Pins
             displayedReadings.forEachIndexed { index, reading ->
-                when {
-                    reading.proximityCovered -> drawCircle(
-                        color = coveredColor,
-                        radius = 3.dp.toPx(),
-                        center = points[index]
-                    )
-                    thresholdLux != null && reading.lux > thresholdLux -> drawCircle(
-                        color = warningColor,
-                        radius = 2.5.dp.toPx(),
-                        center = points[index]
-                    )
-                }
-            }
-        }
-
-        // Latest reading highlight
-        val lastPoint = points.last()
-        drawCircle(
-            color = activeLineColor.copy(alpha = 0.28f),
-            radius = 7.dp.toPx(),
-            center = lastPoint
-        )
-        drawCircle(
-            color = activeLineColor,
-            radius = 3.5.dp.toPx(),
-            center = lastPoint
-        )
-
-        // Interactive crosshair & highlighted point on tap/scrub
-        if (selectedIndex != null && selectedIndex in points.indices) {
-            val sp = points[selectedIndex]
-            val selectedReading = displayedReadings[selectedIndex]
-            val highlightColor = when {
-                selectedReading.proximityCovered -> coveredColor
-                thresholdLux != null && selectedReading.lux > thresholdLux -> warningColor
-                else -> activeLineColor
-            }
-
-            drawLine(
-                color = highlightColor.copy(alpha = 0.7f),
-                start = Offset(sp.x, 0f),
-                end = Offset(sp.x, height),
-                strokeWidth = 1.5.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
-            )
-
-            // Also mark overlay value at selected timestamp
-            if (overlay != SparklineOverlay.NONE && selectedIndex in overlayValues.indices) {
-                val ov = overlayValues[selectedIndex]
-                if (ov != null && !ov.isNaN() && ov.isFinite()) {
-                    val oy = yForOverlay(ov)
-                    drawCircle(
-                        color = overlayColor.copy(alpha = 0.30f),
-                        radius = 8.dp.toPx(),
-                        center = Offset(sp.x, oy)
+                if (!reading.bookmarkNote.isNullOrBlank()) {
+                    val pt = points[index]
+                    drawLine(
+                        color = Color(0xFFAB47BC),
+                        start = Offset(pt.x, verticalPadding),
+                        end = Offset(pt.x, height - verticalPadding),
+                        strokeWidth = 2.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f), 0f)
                     )
                     drawCircle(
-                        color = overlayColor,
+                        color = Color(0xFFAB47BC),
                         radius = 4.dp.toPx(),
-                        center = Offset(sp.x, oy)
+                        center = Offset(pt.x, verticalPadding)
                     )
                 }
             }
 
+            if (displayedReadings.size <= 140) {
+                displayedReadings.forEachIndexed { index, reading ->
+                    when {
+                        reading.proximityCovered -> drawCircle(
+                            color = coveredColor,
+                            radius = 3.dp.toPx(),
+                            center = points[index]
+                        )
+                        thresholdLux != null && reading.lux > thresholdLux -> drawCircle(
+                            color = warningColor,
+                            radius = 2.5.dp.toPx(),
+                            center = points[index]
+                        )
+                    }
+                }
+            }
+
+            val lastPoint = points.last()
             drawCircle(
-                color = highlightColor.copy(alpha = 0.30f),
-                radius = 12.dp.toPx(),
-                center = sp
+                color = activeLineColor,
+                radius = 3.5.dp.toPx(),
+                center = lastPoint
             )
-            drawCircle(
-                color = selectedPointSurfaceColor,
-                radius = 6.dp.toPx(),
-                center = sp
-            )
-            drawCircle(
-                color = highlightColor,
-                radius = 4.dp.toPx(),
-                center = sp
-            )
+
+            if (selectedIndex != null && selectedIndex in points.indices) {
+                val sp = points[selectedIndex]
+                val selectedReading = displayedReadings[selectedIndex]
+                val highlightColor = when {
+                    selectedReading.proximityCovered -> coveredColor
+                    thresholdLux != null && selectedReading.lux > thresholdLux -> warningColor
+                    else -> activeLineColor
+                }
+
+                drawLine(
+                    color = highlightColor.copy(alpha = 0.7f),
+                    start = Offset(sp.x, 0f),
+                    end = Offset(sp.x, height),
+                    strokeWidth = 1.5.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+                )
+
+                drawCircle(
+                    color = selectedPointSurfaceColor,
+                    radius = 6.dp.toPx(),
+                    center = sp
+                )
+                drawCircle(
+                    color = highlightColor,
+                    radius = 4.dp.toPx(),
+                    center = sp
+                )
+            }
         }
     }
 }
