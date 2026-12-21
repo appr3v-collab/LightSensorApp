@@ -52,6 +52,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -73,6 +76,13 @@ data class WorkspaceCoachingInfo(
     val insight: String,
     val avgLux: Float,
     val hasFlicker: Boolean
+)
+
+data class CircadianInfo(
+    val eml: Float,
+    val score: Int,
+    val headline: String,
+    val tips: List<String>
 )
 
 sealed interface UiEvent {
@@ -325,6 +335,85 @@ class LightViewModel(
     fun setWorkspaceCoachNotifEnabled(enabled: Boolean) {
         _workspaceCoachNotifEnabled.value = enabled
         appPrefs.edit().putBoolean("workspace_coach_notif", enabled).apply()
+    }
+
+    private val _selectedPresetName = MutableStateFlow(preferences.selectedPresetName ?: "WORKSPACE")
+    val selectedPresetName: StateFlow<String> = _selectedPresetName.asStateFlow()
+
+    fun selectPresetName(name: String) {
+        _selectedPresetName.value = name
+        preferences.selectedPresetName = name
+        PresetProfile.entries.firstOrNull { it.name == name }?.let {
+            _selectedPreset.value = it
+        }
+    }
+
+    private val _autoPauseCorruptedEnabled = MutableStateFlow(preferences.autoPauseCorrupted)
+    val autoPauseCorruptedEnabled: StateFlow<Boolean> = _autoPauseCorruptedEnabled.asStateFlow()
+
+    fun setAutoPauseCorruptedEnabled(enabled: Boolean) {
+        _autoPauseCorruptedEnabled.value = enabled
+        preferences.autoPauseCorrupted = enabled
+    }
+
+    val circadianInfo: StateFlow<CircadianInfo> = _currentLux.map { lux ->
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val isDaytime = hour in 6..18
+        val emlFactor = if (isDaytime) 1.10f else 0.85f
+        val eml = lux * emlFactor
+
+        val score = when {
+            isDaytime && eml >= 1000f -> 95
+            isDaytime && eml >= 250f -> 85
+            isDaytime -> 65
+            !isDaytime && eml <= 50f -> 90
+            else -> 50
+        }
+
+        val headline = when {
+            !isDaytime && eml > 50f -> "Evening Melatonin Disruption Risk (>50 EML)"
+            isDaytime && eml >= 1000f -> "Optimal Morning Bright Light for Alertness"
+            isDaytime && eml >= 250f -> "Good Daytime Ambient Lighting"
+            else -> "Low Light Level"
+        }
+
+        val tips = mutableListOf<String>()
+        if (!isDaytime && eml > 50f) {
+            tips += "Evening light exposure exceeds 50 EML near bedtime — risk of sleep disruption."
+            tips += "Recommendation: Enable Night-Comfort Auto-Theme (moon icon in top bar) to reduce blue glare."
+        } else if (isDaytime && eml < 250f) {
+            tips += "Daytime EML is low (${String.format(Locale.US, "%.1f", eml)}) — seek brighter windows or workspace lights."
+        } else {
+            tips += "Circadian lighting exposure aligns well with current time-of-day biological window."
+        }
+
+        CircadianInfo(eml, score, headline, tips)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = CircadianInfo(0f, 70, "Evaluating circadian exposure...", emptyList())
+    )
+
+    fun cleanSessionOutliers() {
+        val sessionId = _activeSessionId.value
+        viewModelScope.launch(Dispatchers.IO) {
+            val readings = repository.getAllReadingsForSessionSnapshot(sessionId)
+            var prev: Float? = null
+            val valid = mutableListOf<LightReading>()
+            val autoPause = _autoPauseCorruptedEnabled.value
+            readings.forEach { r ->
+                val isSpike = autoPause && prev != null && prev!! > 0f && r.lux > prev!! * 10f && (r.motionScore == null || r.motionScore < 15f)
+                val isFaceDown = autoPause && r.pitchDeg != null && r.pitchDeg < -70f
+                val isCovered = autoPause && r.proximityCovered
+                if (!isCovered && !isFaceDown && !isSpike) {
+                    valid.add(r)
+                }
+                prev = r.lux
+            }
+            repository.clearSessionReadings(sessionId)
+            valid.forEach { repository.insertReading(it) }
+            _events.emit(UiEvent.ShowMessage("Cleaned session outliers (${readings.size - valid.size} removed)."))
+        }
     }
 
     private val _dliRefreshTick = MutableStateFlow(0L)
@@ -1094,6 +1183,7 @@ class LightViewModel(
             }
 
             var lastSavedElapsedMs: Long? = null
+            var prevLux: Float? = null
             while (isActive) {
                 val nowElapsed = elapsedRealtimeMs()
                 val actualIntervalMs = if (lastSavedElapsedMs == null) {
@@ -1114,23 +1204,34 @@ class LightViewModel(
                 val covered = _isProximityCovered.value
                 val orient = _orientation.value
                 val motion = _motionScore.value
-                val reading = LightReading(
-                    timestamp = currentTimeMs(),
-                    lux = lux,
-                    proximityCovered = covered,
-                    pitchDeg = orient.pitchDeg,
-                    azimuthDeg = orient.azimuthDeg,
-                    motionScore = motion,
-                    batteryTempC = _batteryTempC.value,
-                    environmentLabel = FusionAnalytics.classifyEnvironment(lux, covered),
-                    sessionId = sessionId,
-                    sampleIntervalMs = actualIntervalMs
+                val autoPause = _autoPauseCorruptedEnabled.value
+
+                val isCorrupted = autoPause && (
+                    covered ||
+                    (orient.pitchDeg != null && orient.pitchDeg < -70f) ||
+                    (prevLux != null && prevLux!! > 0f && lux > prevLux!! * 10f && (motion == null || motion < 15f))
                 )
-                withContext(Dispatchers.IO) {
-                    repository.insertReading(reading)
+
+                if (!isCorrupted) {
+                    val reading = LightReading(
+                        timestamp = currentTimeMs(),
+                        lux = lux,
+                        proximityCovered = covered,
+                        pitchDeg = orient.pitchDeg,
+                        azimuthDeg = orient.azimuthDeg,
+                        motionScore = motion,
+                        batteryTempC = _batteryTempC.value,
+                        environmentLabel = FusionAnalytics.classifyEnvironment(lux, covered),
+                        sessionId = sessionId,
+                        sampleIntervalMs = actualIntervalMs
+                    )
+                    withContext(Dispatchers.IO) {
+                        repository.insertReading(reading)
+                    }
+                    samplingPolicy.markSaved(lux)
+                    lastSavedElapsedMs = nowElapsed
+                    prevLux = lux
                 }
-                samplingPolicy.markSaved(lux)
-                lastSavedElapsedMs = nowElapsed
 
                 val targetIntervalMs = samplingPolicy.nextTargetIntervalMs(_samplingMode.value, lux, motion)
                 _localIntervalMs.value = targetIntervalMs

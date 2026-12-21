@@ -179,6 +179,7 @@ class LightRecordingService : Service() {
             }
 
             var lastSavedElapsedMs: Long? = null
+            var prevLux: Float? = null
             while (isActive) {
                 val nowElapsed = SystemClock.elapsedRealtime()
                 val actualIntervalMs = if (lastSavedElapsedMs == null) {
@@ -198,6 +199,13 @@ class LightRecordingService : Service() {
                 val motion = latestMotionScore
                 val tempC = latestBatteryTempC
                 val envLabel = FusionAnalytics.classifyEnvironment(lux, covered)
+                val autoPause = preferences.autoPauseCorrupted
+
+                val isCorrupted = autoPause && (
+                    covered ||
+                    (orientation.pitchDeg != null && orientation.pitchDeg < -70f) ||
+                    (prevLux != null && prevLux!! > 0f && lux > prevLux!! * 10f && (motion == null || motion < 15f))
+                )
 
                 if (!covered && lux > FusionAnalytics.DIRECT_SUN_LUX) {
                     highLuxDurationSec += (actualIntervalMs / 1000L).toInt().coerceAtLeast(1)
@@ -216,21 +224,24 @@ class LightRecordingService : Service() {
                     batteryTempC = tempC
                 )
 
-                val reading = LightReading(
-                    timestamp = System.currentTimeMillis(),
-                    lux = lux,
-                    proximityCovered = covered,
-                    pitchDeg = orientation.pitchDeg,
-                    azimuthDeg = orientation.azimuthDeg,
-                    motionScore = motion,
-                    batteryTempC = tempC,
-                    environmentLabel = envLabel,
-                    sessionId = activeSessionId,
-                    sampleIntervalMs = actualIntervalMs
-                )
-                repository.insertReading(reading)
-                samplingPolicy.markSaved(lux)
-                lastSavedElapsedMs = nowElapsed
+                if (!isCorrupted) {
+                    val reading = LightReading(
+                        timestamp = System.currentTimeMillis(),
+                        lux = lux,
+                        proximityCovered = covered,
+                        pitchDeg = orientation.pitchDeg,
+                        azimuthDeg = orientation.azimuthDeg,
+                        motionScore = motion,
+                        batteryTempC = tempC,
+                        environmentLabel = envLabel,
+                        sessionId = activeSessionId,
+                        sampleIntervalMs = actualIntervalMs
+                    )
+                    repository.insertReading(reading)
+                    samplingPolicy.markSaved(lux)
+                    lastSavedElapsedMs = nowElapsed
+                    prevLux = lux
+                }
 
                 val mode = currentSamplingMode()
                 val targetIntervalMs = samplingPolicy.nextTargetIntervalMs(mode, lux, motion)

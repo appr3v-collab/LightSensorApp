@@ -74,6 +74,10 @@ class AppPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_NIGHT_COMFORT_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_NIGHT_COMFORT_ENABLED, value).apply()
 
+    var autoPauseCorrupted: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_PAUSE_CORRUPTED, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_PAUSE_CORRUPTED, value).apply()
+
     var backupCadence: String
         get() = prefs.getString(KEY_BACKUP_CADENCE, "OFF") ?: "OFF"
         set(value) = prefs.edit().putString(KEY_BACKUP_CADENCE, value).apply()
@@ -101,6 +105,7 @@ class AppPreferences(context: Context) {
         private const val KEY_BROADCAST_ENABLED = "broadcast_enabled"
         private const val KEY_LIGHT_UNIT = "light_unit"
         private const val KEY_NIGHT_COMFORT_ENABLED = "night_comfort_enabled"
+        private const val KEY_AUTO_PAUSE_CORRUPTED = "auto_pause_corrupted"
         private const val KEY_BACKUP_CADENCE = "backup_cadence"
         private const val KEY_BACKUP_URI = "backup_uri"
         private const val KEY_LAST_BACKUP_TIMESTAMP = "last_backup_timestamp"

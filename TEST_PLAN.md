@@ -47,6 +47,8 @@
 | `F-24` | Smart Photoperiod & Plant Schedule Tracker | Select **Plant Light** preset, switch plant tiers (`Low-Light`, `Tropical`, `Succulents`), expose sensor ≥ minLux | Circular Progress Ring dynamically renders completed hours today (`X.X / Y.Y hrs`); daily goal notification triggers once per day upon reaching 100%. | `[ ]` |
 | `F-25` | Workspace Ergonomics & Eye-Fatigue Coach | Select **Workspace** preset with recorded Room readings over last 60m | Preset banner displays concise rolling ergonomics insight (average lux & flicker status); optional gentle coaching alerts respect 60-minute cooldown. | `[ ]` |
 | `F-26` | Room & Balcony Sun-Path Mapper | Open **Spatial & DLI** tab, select/type spot label, tap **Log Spot Snapshot (3s Stabilized)** | App captures 3s stabilized average lux, azimuth, pitch, and hour; groups snapshots in comparative breakdown with automatic placement recommendations and clear action. | `[ ]` |
+| `F-27` | Auto-Pause Data Hygiene & Clean Session Outliers | Enable auto-pause in settings; cover proximity, face-down phone (`pitch < -70°`), or inject 10x stationary spike; tap **Clean** | Corrupted readings are automatically skipped and not saved to Room; **Clean** button retroactively scrubs outlier/pocket/face-down readings from active session. | `[ ]` |
+| `F-28` | Circadian Health & Melanopic Lux (EML) Preset | Select **Circadian & Sleep** preset chip | Computes live EML (with daytime ~1.10x and evening ~0.85x weighting), Circadian Health Score (0–100%), and biological timing warnings for morning brightness and evening wind-down melatonin risks. | `[ ]` |
 
 ---
 

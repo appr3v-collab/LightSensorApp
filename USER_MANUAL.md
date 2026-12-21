@@ -86,6 +86,7 @@ Swipe or tap a chip in the horizontal **Use-Case Preset Profiles** row. The app 
 | **Plant Light** | Classifies light intensity zones, live & peak compass facing, and proximity obstruction. Includes interactive **Plant Target Tiers** (`Low-Light Foliage` 4h @ ≥500 lx, `Tropical / Indoor` 6h @ ≥1,000 lx, `Succulents / Seedlings` 8h @ ≥3,000 lx), a live Canvas **Circular Progress Ring** tracking daily photoperiod hours completed today, and a daily goal notification toggle. |
 | **Photo / Video** | Estimates `EV100 = log2(lux / 2.5)` at ISO 100, shows light direction & tilt, and warns when flicker (`≥ 25/100`) or motion could trigger auto-exposure hunting. |
 | **Outdoor Heat** | Monitors direct sunlight (`> 10,000 lux`) combined with battery temperature (`> 38.0°C`) and recommends shade or brightness throttling. |
+| **Circadian & Sleep** | Computes live **Equivalent Melanopic Lux (EML)** (with daytime ~1.10x and evening ~0.85x spectrum weighting) and a daily **Circadian Health Score (0–100%)**. Evaluates biological timing against Morning alert windows (`≥ 1,000 EML`), Daytime light (`≥ 250 EML`), and Evening wind-down risk (`> 50 EML` near bedtime with Night-Comfort Auto-Theme suggestions). |
 
 The selected preset persists across app restarts.
 
@@ -157,6 +158,10 @@ The selected preset persists across app restarts.
 ### Pocket / Covered-Sensor Guard
 - When the proximity sensor detects an object closer than `maximumRange`, readings are flagged as **Sensor Covered / Pocketed** in the UI, sparkline, and Room database (`proximity_covered = 1`).
 - Toggle **Ignore Covered Readings** ON (default) to exclude covered samples from session averages/min/max, peak direction, radar, DLI, and threshold alerts.
+
+### Auto-Pause & Data Hygiene Filters
+- **Auto-Pause Corrupted Readings:** Toggle **Auto-Pause Corrupted Readings** ON in the **Config & Log** settings card. Automatically pauses and skips logging into Room whenever the proximity sensor is covered, the phone is placed face-down (`pitch < -70°`), or a sudden impossible stationary spike occurs (`>10x` jump lasting only 1 second).
+- **Clean Session Outliers:** Tap the **Clean** button next to **Clear** in the primary session controls to retroactively remove pocketed, face-down, or outlier readings from the active session and automatically recalculate session statistics.
 
 ### Background Recording (Foreground Service)
 1. Toggle **Record in Background** ON.

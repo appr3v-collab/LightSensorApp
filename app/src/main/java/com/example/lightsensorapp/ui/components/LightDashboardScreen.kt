@@ -176,6 +176,7 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
     val plantCompletedHours by viewModel.plantCompletedHours.collectAsState()
     val workspaceCoachingInfo by viewModel.workspaceCoachingInfo.collectAsState()
     val workspaceCoachNotifEnabled by viewModel.workspaceCoachNotifEnabled.collectAsState()
+    val selectedPresetName by viewModel.selectedPresetName.collectAsState()
     val spotReadings by viewModel.spotReadings.collectAsState()
     var selectedSpotLabelInput by remember { mutableStateOf("Balcony South Corner") }
     var customSpotInput by remember { mutableStateOf("") }
@@ -645,6 +646,15 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                         Text(text = "Clear", maxLines = 1)
                     }
 
+                    OutlinedButton(
+                        onClick = { viewModel.cleanSessionOutliers() },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
+                        enabled = totalReadingCount > 0
+                    ) {
+                        Text(text = "Clean", maxLines = 1)
+                    }
+
                     Box(modifier = Modifier.weight(1.1f)) {
                         OutlinedButton(
                             onClick = { exportMenuExpanded = true },
@@ -801,8 +811,8 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                             key = { it.name }
                         ) { profile ->
                             FilterChip(
-                                selected = selectedPreset == profile,
-                                onClick = { viewModel.selectPreset(profile) },
+                                selected = selectedPresetName == profile.name,
+                                onClick = { viewModel.selectPresetName(profile.name) },
                                 label = {
                                     Text(
                                         text = profile.shortLabel,
@@ -811,145 +821,213 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                                 }
                             )
                         }
+                        item(key = "CIRCADIAN") {
+                            FilterChip(
+                                selected = selectedPresetName == "CIRCADIAN",
+                                onClick = { viewModel.selectPresetName("CIRCADIAN") },
+                                label = { Text("Circadian & Sleep", maxLines = 1) }
+                            )
+                        }
                     }
 
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = bannerContainerColor),
-                        border = BorderStroke(1.5.dp, statusColor.copy(alpha = 0.7f)),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                    if (selectedPresetName == "CIRCADIAN") {
+                        val circadianInfo by viewModel.circadianInfo.collectAsState()
+                        val circStatus = when {
+                            circadianInfo.score >= 80 -> PresetStatus.PASS
+                            circadianInfo.score >= 60 -> PresetStatus.ADJUST
+                            else -> PresetStatus.WARNING
+                        }
+                        val circColor = when (circStatus) {
+                            PresetStatus.PASS -> steadyGreen
+                            PresetStatus.ADJUST -> ThermalCautionAmber
+                            PresetStatus.WARNING -> warningColor
+                        }
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = circColor.copy(alpha = if (isDark) 0.18f else 0.11f)),
+                            border = BorderStroke(1.5.dp, circColor.copy(alpha = 0.7f)),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(
-                                    text = presetEvaluation.profile.fullTitle,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                StatusPill(
-                                    text = presetEvaluation.status.label,
-                                    backgroundColor = statusColor.copy(alpha = 0.22f),
-                                    contentColor = statusColor
-                                )
-                            }
-
-                            Text(
-                                text = presetEvaluation.headline,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                color = statusColor
-                            )
-
-                            Text(
-                                text = presetEvaluation.keyMetric,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            presetEvaluation.tips.forEach { tip ->
-                                Text(
-                                    text = "• $tip",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-
-                            if (selectedPreset == PresetProfile.PLANT) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(text = "Plant Tier Target:", style = MaterialTheme.typography.labelMedium)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    com.example.lightsensorapp.ui.viewmodel.PlantTier.entries.forEach { tier ->
-                                        FilterChip(
-                                            selected = plantTier == tier,
-                                            onClick = { viewModel.setPlantTier(tier) },
-                                            label = { Text(tier.name, style = MaterialTheme.typography.labelSmall) }
-                                        )
-                                    }
+                                    Text(
+                                        text = "Circadian Health & Melanopic Lux (EML)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    StatusPill(
+                                        text = "Score ${circadianInfo.score}%",
+                                        backgroundColor = circColor.copy(alpha = 0.22f),
+                                        contentColor = circColor
+                                    )
                                 }
-                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = circadianInfo.headline,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = circColor
+                                )
+                                Text(
+                                    text = String.format(locale, "Live EML: %.1f • Score: %d%%", circadianInfo.eml, circadianInfo.score),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                circadianInfo.tips.forEach { tip ->
+                                    Text(
+                                        text = "• $tip",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = bannerContainerColor),
+                            border = BorderStroke(1.5.dp, statusColor.copy(alpha = 0.7f)),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    CircularProgressRing(
-                                        progress = plantCompletedHours / plantTier.targetHours,
-                                        modifier = Modifier.size(64.dp)
+                                    Text(
+                                        text = presetEvaluation.profile.fullTitle,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    StatusPill(
+                                        text = presetEvaluation.status.label,
+                                        backgroundColor = statusColor.copy(alpha = 0.22f),
+                                        contentColor = statusColor
+                                    )
+                                }
+
+                                Text(
+                                    text = presetEvaluation.headline,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = statusColor
+                                )
+
+                                Text(
+                                    text = presetEvaluation.keyMetric,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                presetEvaluation.tips.forEach { tip ->
+                                    Text(
+                                        text = "• $tip",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+
+                                if (selectedPreset == PresetProfile.PLANT) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(text = "Plant Tier Target:", style = MaterialTheme.typography.labelMedium)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Text(
-                                            text = String.format(locale, "%.1fh", plantCompletedHours),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                    Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
-                                        Text(
-                                            text = String.format(locale, "Photoperiod: %.1f / %.1f hrs (≥%.0f lx)", plantCompletedHours, plantTier.targetHours, plantTier.minLux),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
-                                        ) {
-                                            Text(text = "Daily Goal Alert", style = MaterialTheme.typography.labelSmall)
-                                            Switch(
-                                                checked = plantGoalNotifEnabled,
-                                                onCheckedChange = { viewModel.setPlantGoalNotifEnabled(it) },
-                                                modifier = Modifier.size(24.dp)
+                                        com.example.lightsensorapp.ui.viewmodel.PlantTier.entries.forEach { tier ->
+                                            FilterChip(
+                                                selected = plantTier == tier,
+                                                onClick = { viewModel.setPlantTier(tier) },
+                                                label = { Text(tier.name, style = MaterialTheme.typography.labelSmall) }
                                             )
                                         }
                                     }
-                                }
-                            }
-
-                            if (selectedPreset == PresetProfile.WORKSPACE) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(
-                                            text = "Ergonomics Coach (Last 60m)",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                        Text(
-                                            text = workspaceCoachingInfo.insight,
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        CircularProgressRing(
+                                            progress = plantCompletedHours / plantTier.targetHours,
+                                            modifier = Modifier.size(64.dp)
                                         ) {
-                                            Text(text = "Gentle Coaching Alerts (60m cooldown)", style = MaterialTheme.typography.labelSmall)
-                                            Switch(
-                                                checked = workspaceCoachNotifEnabled,
-                                                onCheckedChange = { viewModel.setWorkspaceCoachNotifEnabled(it) },
-                                                modifier = Modifier.size(24.dp)
+                                            Text(
+                                                text = String.format(locale, "%.1fh", plantCompletedHours),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold
                                             )
+                                        }
+                                        Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                                            Text(
+                                                text = String.format(locale, "Photoperiod: %.1f / %.1f hrs (≥%.0f lx)", plantCompletedHours, plantTier.targetHours, plantTier.minLux),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                                            ) {
+                                                Text(text = "Daily Goal Alert", style = MaterialTheme.typography.labelSmall)
+                                                Switch(
+                                                    checked = plantGoalNotifEnabled,
+                                                    onCheckedChange = { viewModel.setPlantGoalNotifEnabled(it) },
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (selectedPreset == PresetProfile.WORKSPACE) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(
+                                                text = "Ergonomics Coach (Last 60m)",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = workspaceCoachingInfo.insight,
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(text = "Gentle Coaching Alerts (60m cooldown)", style = MaterialTheme.typography.labelSmall)
+                                                Switch(
+                                                    checked = workspaceCoachNotifEnabled,
+                                                    onCheckedChange = { viewModel.setWorkspaceCoachNotifEnabled(it) },
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1961,6 +2039,32 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        // Auto-Pause Corrupted Readings switch
+                        val autoPauseEnabled by viewModel.autoPauseCorruptedEnabled.collectAsState()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "Auto-Pause Corrupted Readings",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = "Automatically pause logging when covered, face-down, or during sudden lux spikes.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = autoPauseEnabled,
+                                onCheckedChange = { viewModel.setAutoPauseCorruptedEnabled(it) }
+                            )
+                        }
+
+                        HorizontalDivider()
+
                         // Pocket / Covered-Sensor Guard switch
                         Row(
                             modifier = Modifier.fillMaxWidth(),
