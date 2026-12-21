@@ -8,6 +8,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.lightsensorapp.audio.AudioLightFinder
 import com.example.lightsensorapp.data.local.LightDatabase
+import com.example.lightsensorapp.data.local.SpotReadingDao
+import com.example.lightsensorapp.data.model.SpotReadingEntity
 import com.example.lightsensorapp.data.model.LightReading
 import com.example.lightsensorapp.data.model.LightUnit
 import com.example.lightsensorapp.data.model.OrientationState
@@ -83,6 +85,7 @@ sealed interface UiEvent {
 class LightViewModel(
     private val appContext: Context,
     private val repository: LightRepository,
+    private val spotReadingDao: SpotReadingDao,
     private val sensorManager: LightSensorManager,
     private val fusionMonitor: EnvironmentFusionMonitor,
     private val preferences: AppPreferences,
@@ -1267,6 +1270,75 @@ class LightViewModel(
         }
     }
 
+    val spotReadings: StateFlow<List<SpotReadingEntity>> = spotReadingDao.getAllSpotReadings()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList()
+        )
+
+    val distinctSpotLabels: StateFlow<List<String>> = spotReadingDao.getDistinctSpotLabels()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList()
+        )
+
+    fun logSpotSnapshot(spotLabel: String) {
+        val label = spotLabel.trim().ifEmpty { "Spot ${System.currentTimeMillis() % 10000}" }
+        viewModelScope.launch {
+            _events.emit(UiEvent.ShowMessage("Capturing 3-second stabilized spot reading for '$label'..."))
+            val luxSamples = mutableListOf<Float>()
+            val azimuthSamples = mutableListOf<Float>()
+            val pitchSamples = mutableListOf<Float>()
+
+            for (i in 0..2) {
+                luxSamples.add(_currentLux.value)
+                _orientation.value.azimuthDeg?.let { azimuthSamples.add(it) }
+                _orientation.value.pitchDeg?.let { pitchSamples.add(it) }
+                if (i < 2) delay(1_000L)
+            }
+
+            val avgLux = if (luxSamples.isNotEmpty()) luxSamples.average().toFloat() else _currentLux.value
+            val avgAzimuth = if (azimuthSamples.isNotEmpty()) azimuthSamples.average().toFloat() else _orientation.value.azimuthDeg
+            val avgPitch = if (pitchSamples.isNotEmpty()) pitchSamples.average().toFloat() else _orientation.value.pitchDeg
+            val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+            val envLabel = FusionAnalytics.classifyEnvironment(avgLux, _isProximityCovered.value)
+
+            val entity = SpotReadingEntity(
+                spotLabel = label,
+                timestamp = currentTimeMs(),
+                hourOfDay = hour,
+                calibratedLux = avgLux,
+                azimuthDeg = avgAzimuth,
+                pitchDeg = avgPitch,
+                environmentLabel = envLabel
+            )
+
+            withContext(Dispatchers.IO) {
+                spotReadingDao.insertSpotReading(entity)
+            }
+            _events.emit(UiEvent.ShowMessage(String.format(Locale.US, "Logged spot '%s': %.1f lx", label, avgLux)))
+        }
+    }
+
+    fun clearAllSpotReadings() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                spotReadingDao.clearAllSpotReadings()
+            }
+            _events.emit(UiEvent.ShowMessage("Cleared all spot readings"))
+        }
+    }
+
+    fun deleteSpotReading(id: Long) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                spotReadingDao.deleteSpotReading(id)
+            }
+        }
+    }
+
     override fun onCleared() {
         audioLightFinder.stop()
         _audioFinderEnabled.value = false
@@ -1281,6 +1353,7 @@ class LightViewModel(
                 val appContext = context.applicationContext
                 val database = LightDatabase.getDatabase(appContext)
                 val repository = LightRepository(database.lightDao(), database.sessionDao())
+                val spotReadingDao = database.spotReadingDao()
                 val sensorManager = LightSensorManager(appContext)
                 val fusionMonitor = EnvironmentFusionMonitor(appContext)
                 val preferences = AppPreferences(appContext)
@@ -1288,6 +1361,7 @@ class LightViewModel(
                 return LightViewModel(
                     appContext = appContext,
                     repository = repository,
+                    spotReadingDao = spotReadingDao,
                     sensorManager = sensorManager,
                     fusionMonitor = fusionMonitor,
                     preferences = preferences,

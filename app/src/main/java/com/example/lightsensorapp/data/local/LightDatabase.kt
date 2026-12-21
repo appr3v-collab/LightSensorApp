@@ -8,15 +8,17 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.lightsensorapp.data.model.LightReading
 import com.example.lightsensorapp.data.model.SessionEntity
+import com.example.lightsensorapp.data.model.SpotReadingEntity
 
 @Database(
-    entities = [LightReading::class, SessionEntity::class],
-    version = 4,
+    entities = [LightReading::class, SessionEntity::class, SpotReadingEntity::class],
+    version = 5,
     exportSchema = false
 )
 abstract class LightDatabase : RoomDatabase() {
     abstract fun lightDao(): LightDao
     abstract fun sessionDao(): SessionDao
+    abstract fun spotReadingDao(): SpotReadingDao
 
     companion object {
         @Volatile
@@ -83,6 +85,25 @@ abstract class LightDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `spot_readings` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `spot_label` TEXT NOT NULL,
+                        `timestamp` INTEGER NOT NULL,
+                        `hour_of_day` INTEGER NOT NULL,
+                        `calibrated_lux` REAL NOT NULL,
+                        `azimuth_deg` REAL,
+                        `pitch_deg` REAL,
+                        `environment_label` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getDatabase(context: Context): LightDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -90,7 +111,7 @@ abstract class LightDatabase : RoomDatabase() {
                     LightDatabase::class.java,
                     "light_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                 INSTANCE = instance
                 instance

@@ -46,6 +46,7 @@
 | `F-23` | Automated Scheduled SAF Backups | Tap **Export**, select **Schedule Auto-Backup**, pick folder via SAF and choose Daily cadence | WorkManager queues `LightBackupWorker`; background worker successfully writes timestamped CSV and summary PNG into chosen SAF folder and updates last backup timestamp. | `[ ]` |
 | `F-24` | Smart Photoperiod & Plant Schedule Tracker | Select **Plant Light** preset, switch plant tiers (`Low-Light`, `Tropical`, `Succulents`), expose sensor ≥ minLux | Circular Progress Ring dynamically renders completed hours today (`X.X / Y.Y hrs`); daily goal notification triggers once per day upon reaching 100%. | `[ ]` |
 | `F-25` | Workspace Ergonomics & Eye-Fatigue Coach | Select **Workspace** preset with recorded Room readings over last 60m | Preset banner displays concise rolling ergonomics insight (average lux & flicker status); optional gentle coaching alerts respect 60-minute cooldown. | `[ ]` |
+| `F-26` | Room & Balcony Sun-Path Mapper | Open **Spatial & DLI** tab, select/type spot label, tap **Log Spot Snapshot (3s Stabilized)** | App captures 3s stabilized average lux, azimuth, pitch, and hour; groups snapshots in comparative breakdown with automatic placement recommendations and clear action. | `[ ]` |
 
 ---
 
@@ -78,6 +79,7 @@
 | `EC-09` | Non-US Locale CSV Export | Switch device locale to German (`de_DE`) or French (`fr_FR`), export CSV | Numbers still use `.` decimal separator (`Locale.US`), never breaking CSV column parsing. | `[ ]` |
 | `EC-10` | DLI Gap Protection | Record 60s, pause 4 hours, record 60s | `Total Lux-Hours` integrates only the ~120s recorded (~2 min), NOT the 4-hour pause. | `[ ]` |
 | `EC-11` | Room v3 → v4 Migration (`bookmark_note`) | Install updated APK over a v3 database containing recorded rows | App launches without crash; existing rows retain data with `bookmark_note` as null; new bookmarks save and query correctly. | `[ ]` |
+| `EC-13` | Room v4 → v5 Migration (`spot_readings`) | Install updated APK over a v4 database containing recorded rows | App launches without crash; `spot_readings` table creates cleanly via `MIGRATION_4_5`; spot snapshots log and query correctly. | `[ ]` |
 
 ---
 

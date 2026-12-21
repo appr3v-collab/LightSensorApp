@@ -123,6 +123,13 @@ The selected preset persists across app restarts.
 4. Review **Peak Direction**, **Peak Brightness**, **Sectors Mapped (X / 24)**, and **Radar Samples**.
 5. Tap **Reset Radar** to start a fresh directional sweep without deleting your Room history.
 
+### Room & Balcony Sun-Path / Shadow Mapper
+1. Open the **Spatial & DLI** tab.
+2. Under **Room & Balcony Sun-Path Mapper**, select a quick-select spot chip (e.g., `"Balcony South Corner"`, `"Living Room Bookshelf"`, `"Kitchen Counter"`) or enter a custom spot name.
+3. Tap **Log Spot Snapshot (3s Stabilized)**: the app captures a 3-second stabilized average lux reading along with the phone's live compass heading (`azimuthDeg`) and tilt (`pitchDeg`), storing it in the Room database (`spot_readings` table).
+4. Review the **Comparative Spatial & Sun-Path Breakdown**: compares each tagged spot's average and peak light levels, compass orientation, and automatic placement recommendations (e.g., *"Best for High-Light Plants / Direct Sun"*, *"Bright Indirect Light"*, *"Deep Shade Zone"*).
+5. Tap **Clear All** to reset spot-map entries.
+
 ### Daily Light Integral (DLI) & 24-Hour Exposure Chart
 - Integrates stored non-covered readings from the past 24 hours into:
   - **Total Lux-Hours:** Time-weighted integration (gaps > 10 s are treated as single 1 s samples so pauses do not inflate totals).

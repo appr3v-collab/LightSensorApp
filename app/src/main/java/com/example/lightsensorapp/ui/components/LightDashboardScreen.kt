@@ -176,6 +176,9 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
     val plantCompletedHours by viewModel.plantCompletedHours.collectAsState()
     val workspaceCoachingInfo by viewModel.workspaceCoachingInfo.collectAsState()
     val workspaceCoachNotifEnabled by viewModel.workspaceCoachNotifEnabled.collectAsState()
+    val spotReadings by viewModel.spotReadings.collectAsState()
+    var selectedSpotLabelInput by remember { mutableStateOf("Balcony South Corner") }
+    var customSpotInput by remember { mutableStateOf("") }
 
     val backupFolderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -1524,6 +1527,141 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                                     value = polarRadarData.totalSamples.toString(),
                                     modifier = Modifier.weight(1f)
                                 )
+                            }
+                        }
+                    }
+                }
+
+                item(key = "spot_mapper_card") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Room & Balcony Sun-Path Mapper",
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    Text(
+                                        text = "Log 3s stabilized spot snapshots across rooms and times of day.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (spotReadings.isNotEmpty()) {
+                                    TextButton(onClick = { viewModel.clearAllSpotReadings() }) {
+                                        Text("Clear All")
+                                    }
+                                }
+                            }
+
+                            val quickSpots = listOf("Balcony South Corner", "Living Room Bookshelf", "Kitchen Counter", "Garden Patio")
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                items(quickSpots) { spot ->
+                                    FilterChip(
+                                        selected = selectedSpotLabelInput == spot && customSpotInput.isBlank(),
+                                        onClick = {
+                                            selectedSpotLabelInput = spot
+                                            customSpotInput = ""
+                                        },
+                                        label = { Text(spot, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+
+                            OutlinedTextField(
+                                value = customSpotInput,
+                                onValueChange = { customSpotInput = it },
+                                label = { Text("Custom Spot Name (optional)") },
+                                placeholder = { Text("e.g. Office Window Sill") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Button(
+                                onClick = {
+                                    val targetLabel = customSpotInput.trim().ifEmpty { selectedSpotLabelInput }
+                                    viewModel.logSpotSnapshot(targetLabel)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = isSensorAvailable
+                            ) {
+                                Text("Log Spot Snapshot (3s Stabilized)")
+                            }
+
+                            if (spotReadings.isNotEmpty()) {
+                                HorizontalDivider()
+                                Text(
+                                    text = "Comparative Spatial & Sun-Path Breakdown (${spotReadings.size} snapshots)",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+
+                                val grouped = spotReadings.groupBy { it.spotLabel }
+                                grouped.forEach { (spotLabel, readings) ->
+                                    val avgAll = readings.map { it.calibratedLux }.average().toFloat()
+                                    val peakLux = readings.maxOfOrNull { it.calibratedLux } ?: 0f
+                                    val recommendation = when {
+                                        peakLux >= 10_000f -> "Best for High-Light Plants / Direct Sun"
+                                        avgAll >= 1_000f -> "Bright Indirect Light (Tropical Foliage)"
+                                        avgAll >= 300f -> "Moderate Light (Workspace / Low-Light Plants)"
+                                        else -> "Deep Shade Zone"
+                                    }
+                                    val compassStr = readings.firstOrNull()?.azimuthDeg?.let {
+                                        FusionAnalytics.azimuthToCompass(it) + " (${it.toInt()}°)"
+                                    } ?: "N/A"
+
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    text = spotLabel,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    text = String.format(locale, "Avg: %.0f lx • Peak: %.0f lx", avgAll, peakLux),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                            Text(
+                                                text = "Recommendation: $recommendation",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.secondary
+                                            )
+                                            Text(
+                                                text = "Orientation: $compassStr • Snapshots: ${readings.size}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
