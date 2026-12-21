@@ -142,6 +142,12 @@ The selected preset persists across app restarts.
   - **Peak Hour:** Shows the brightest clock hour (`HH:00`) and its average lux.
 - Toggle the 24-hour bar chart between **Avg Lux** and **Lux-Hours** to spot peak daylight windows.
 
+### Window & Curtain Transmission (`% VLT`) A/B Tester
+1. Open the **Spatial & DLI** tab and scroll to the **Window & Tint % VLT Tester** tool.
+2. **Step 1 ("Measure Reference / Outside"):** Tap to capture a 3-second stabilized baseline lux reading (`referenceLux`) in open light.
+3. **Step 2 ("Measure Behind Glass / Curtain"):** Tap to capture a 3-second stabilized filtered lux reading (`filteredLux`) behind window glass, tint film, or curtains.
+4. The app instantly computes and displays **Visible Light Transmission (`% VLT`)**, **Light Blocked (`%`)**, **Lux Loss**, and a practical rating (*"Clear Glass (~85–95%)"*, *"Light Sheer / Tint (~50–75%)"*, *"Solar / Car Tint (~20–45%)"*, *"Blackout Curtain (<5%)"*), with built-in division-by-zero guards.
+
 ---
 
 ## 4. Tab 3: Config & Log
@@ -169,14 +175,13 @@ The selected preset persists across app restarts.
 3. All multi-sensor fields continue recording every 1 second when the app is minimized or the screen turns off.
 4. Toggling **Record in Background** while actively recording hands off seamlessly between in-process and foreground-service recording without losing continuity.
 
-### Live Lux Threshold Alerts
+### Live Lux Threshold Alerts & Advanced Automation Rules
 1. Toggle **Lux Threshold Alert** ON.
 2. Enter an exact threshold (`1` to `100,000 lux`) and tap **Apply**, or drag the slider.
 3. **Quick Threshold Presets:** Tap one-tap preset chips (`Dark Room 10 lx`, `Screen Dim 50 lx`, `Office Desk 400 lx`, `Grow Light 2k lx`, `Direct Sun 10k lx`) to instantly apply common real-world threshold targets.
-4. **Webhook & Android Broadcast Automation:**
-   - **Webhook URL:** Enter a local endpoint URL (e.g., Home Assistant or Node-RED) to automatically fire an HTTP POST JSON payload whenever threshold states change.
-   - **Android Broadcast Intent:** Enable to broadcast `com.example.lightsensorapp.LUX_THRESHOLD_EVENT` (containing `lux`, `threshold`, and `exceeded` extras) to other apps or automation receivers.
-   - Both integrations include an 8-second cooldown and 95% hysteresis floor to prevent notification/event spam.
+4. **Advanced Webhook & Broadcast Automation (Up to 5 Custom Rules):**
+   - Expand the **Advanced Automation Rules** section in Config & Log to configure up to 5 custom automation rules (persisted as JSON).
+   - Each rule configures: **Rule Name**, **Condition** (`Lux > Threshold` or `Lux < Threshold`), **Sustained Duration** (`Instant (0s)`, `1 min`, `5 min`, or `10 min` consecutive match to prevent false triggers from clouds/shadows), **Active Time Window** (`All Day` or custom `Start Hour – End Hour`), and **Action** (local HTTP POST JSON payload including `rule_name`, `lux`, `environment`, `timestamp` and/or Android Broadcast Intent `com.example.lightsensorapp.RULE_TRIGGERED`, with configurable cooldown).
 5. When calibrated lux exceeds the limit (and isn't suppressed by Pocket Guard):
    - Top bar, live readout card, sparkline, and matching history rows highlight in warning red.
    - A subtle one-shot vibration fires, and a notification posts (with 8-second cooldown and 95% hysteresis to prevent alert spam).
@@ -238,3 +243,8 @@ Each exported CSV file uses UTF-8 encoding, UTC ISO-8601 timestamps, and `Locale
 - **CSV export button disabled:** Record at least one sample first (button enables when total sample count > 0).
 - **Audio Light Finder stops unexpectedly:** By design, audio automatically mutes when the app is minimized or the screen turns off. Return to the **Monitor** tab and re-enable it.
 - **Readings differ from a reference lux meter:** Use the **Calibration** card in **Config & Log** to match the multiplier and zero offset against your reference meter.
+
+
+## Spatial & DLI Precision Fine-Tuning
+- **Light-Source Spectrum Calibration (DLI):** Inside the **Daily Light & DLI (24h)** card, select your light source (`Sunlight: 0.0185`, `White LED: 0.0145`, `Grow LED: 0.0240`, or `Fluorescent: 0.0135`) to apply the exact spectral `Lux -> PPFD` conversion factor for accurate `mol/m²/day` plant light totals.
+- **360° Radar Sweep Coverage & Sensor Plane Tagging:** The **360° Polar Light Compass Radar** now displays live **Sweep Coverage (%)** across all 24 sectors alongside **Sensor Plane** detection (`Horizontal (Desk)` when pitch < 30° vs. `Vertical (Window)` when pitch >= 30°).

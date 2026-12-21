@@ -62,6 +62,10 @@ class AppPreferences(context: Context) {
         get() = prefs.getString(KEY_WEBHOOK_URL, "") ?: ""
         set(value) = prefs.edit().putString(KEY_WEBHOOK_URL, value.trim()).apply()
 
+    var automationRulesJson: String
+        get() = prefs.getString(KEY_AUTOMATION_RULES, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_AUTOMATION_RULES, value).apply()
+
     var broadcastEnabled: Boolean
         get() = prefs.getBoolean(KEY_BROADCAST_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_BROADCAST_ENABLED, value).apply()
@@ -102,6 +106,7 @@ class AppPreferences(context: Context) {
         private const val KEY_ACTIVE_SESSION_ID = "active_session_id"
         private const val KEY_SAMPLING_MODE = "sampling_mode"
         private const val KEY_WEBHOOK_URL = "webhook_url"
+        private const val KEY_AUTOMATION_RULES = "automation_rules_json"
         private const val KEY_BROADCAST_ENABLED = "broadcast_enabled"
         private const val KEY_LIGHT_UNIT = "light_unit"
         private const val KEY_NIGHT_COMFORT_ENABLED = "night_comfort_enabled"

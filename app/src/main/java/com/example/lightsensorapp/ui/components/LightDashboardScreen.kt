@@ -93,6 +93,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.lightsensorapp.data.model.LightReading
+import com.example.lightsensorapp.data.model.AutomationRule
+import com.example.lightsensorapp.data.model.RuleCondition
+import com.example.lightsensorapp.data.model.RuleDuration
+import com.example.lightsensorapp.data.model.RuleTimeWindowMode
 import com.example.lightsensorapp.data.model.PresetProfile
 import com.example.lightsensorapp.data.model.PresetStatus
 import com.example.lightsensorapp.data.model.SparklineOverlay
@@ -100,6 +104,9 @@ import com.example.lightsensorapp.data.model.StabilityStatus
 import com.example.lightsensorapp.data.model.ThermalRiskLevel
 import com.example.lightsensorapp.data.model.TimeWindow
 import com.example.lightsensorapp.data.preferences.AppPreferences
+import com.example.lightsensorapp.ui.viewmodel.VltStep
+import com.example.lightsensorapp.ui.viewmodel.VltResult
+import com.example.lightsensorapp.ui.viewmodel.VltTestState
 import com.example.lightsensorapp.ui.theme.AlertContainerDark
 import com.example.lightsensorapp.ui.theme.AlertContainerLight
 import com.example.lightsensorapp.ui.theme.AlertRed
@@ -205,6 +212,18 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
     var selectedTabIndex by remember { mutableStateOf(0) }
     var hourlyMetric by remember { mutableStateOf(HourlyChartMetric.AVG_LUX) }
     var exportMenuExpanded by remember { mutableStateOf(false) }
+
+    var showRuleDialog by remember { mutableStateOf(false) }
+    var editingRule by remember { mutableStateOf<AutomationRule?>(null) }
+    var ruleNameInput by remember { mutableStateOf("") }
+    var ruleCondition by remember { mutableStateOf(RuleCondition.GREATER_THAN) }
+    var ruleThresholdInput by remember { mutableStateOf("500") }
+    var ruleDuration by remember { mutableStateOf(RuleDuration.INSTANT) }
+    var ruleTimeWindowMode by remember { mutableStateOf(RuleTimeWindowMode.ALL_DAY) }
+    var ruleStartHourInput by remember { mutableStateOf("9") }
+    var ruleEndHourInput by remember { mutableStateOf("17") }
+    var ruleWebhookInput by remember { mutableStateOf("") }
+    var ruleBroadcastEnabled by remember { mutableStateOf(true) }
 
     // Stop Audio Light Finder automatically when app goes to background.
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -1606,6 +1625,28 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                                     modifier = Modifier.weight(1f)
                                 )
                             }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val sweepPct = ((polarRadarData.activeSectorCount / 24f) * 100f).toInt()
+                                val tiltPlane = if (kotlin.math.abs(orientation.pitchDeg ?: 0f) < 30f) {
+                                    "Horizontal (Desk)"
+                                } else {
+                                    "Vertical (Window)"
+                                }
+                                StatCard(
+                                    label = "Sweep Coverage",
+                                    value = "$sweepPct%",
+                                    modifier = Modifier.weight(1f)
+                                )
+                                StatCard(
+                                    label = "Sensor Plane",
+                                    value = tiltPlane,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
                 }
@@ -1756,6 +1797,24 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                                 .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            var selectedSpectrumIndex by remember { mutableStateOf(0) }
+                            val spectrumOptions = listOf(
+                                Triple("Sunlight", 0.0185, "0.0185"),
+                                Triple("White LED", 0.0145, "0.0145"),
+                                Triple("Grow LED", 0.0240, "0.0240"),
+                                Triple("Fluorescent", 0.0135, "0.0135")
+                            )
+                            val activeSpectrum = spectrumOptions[selectedSpectrumIndex]
+                            val adjustedDli = dailyLightSummary.estimatedDli * (activeSpectrum.second / 0.0185)
+                            val adjustedZone = when {
+                                dailyLightSummary.totalSamples == 0 -> "No Data"
+                                adjustedDli < 2.0 -> "Low / Indoor"
+                                adjustedDli < 6.0 -> "Shade Plants"
+                                adjustedDli < 12.0 -> "Partial Sun"
+                                adjustedDli < 20.0 -> "High / Flowering"
+                                else -> "Full Direct Sun"
+                            }
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1767,16 +1826,30 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                                         style = MaterialTheme.typography.titleSmall
                                     )
                                     Text(
-                                        text = "Broad-spectrum estimate (~0.0185 µmol/m²/s per lux)",
+                                        text = "${activeSpectrum.first} conversion (${activeSpectrum.third} µmol/m²/s per lx)",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 StatusPill(
-                                    text = dailyLightSummary.dliZoneLabel,
+                                    text = adjustedZone,
                                     backgroundColor = MaterialTheme.colorScheme.primaryContainer,
                                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
+                            }
+
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                items(spectrumOptions.size) { idx ->
+                                    val opt = spectrumOptions[idx]
+                                    FilterChip(
+                                        selected = selectedSpectrumIndex == idx,
+                                        onClick = { selectedSpectrumIndex = idx },
+                                        label = { Text(opt.first, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
                             }
 
                             Row(
@@ -1785,7 +1858,7 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                             ) {
                                 StatCard(
                                     label = "Est. DLI (mol/m²/d)",
-                                    value = String.format(locale, "%.2f", dailyLightSummary.estimatedDli),
+                                    value = String.format(locale, "%.2f", adjustedDli),
                                     modifier = Modifier.weight(1f)
                                 )
                                 StatCard(
@@ -1846,6 +1919,149 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "vlt_tester_card") {
+                    val vltState by viewModel.vltTestState.collectAsState()
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Window & Tint % VLT Tester",
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    Text(
+                                        text = "Measure Visible Light Transmission (VLT) through glass or curtains.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (vltState.step != VltStep.IDLE) {
+                                    TextButton(onClick = { viewModel.resetVltTest() }) {
+                                        Text("Reset")
+                                    }
+                                }
+                            }
+
+                            when (vltState.step) {
+                                VltStep.IDLE -> {
+                                    Button(
+                                        onClick = { viewModel.startVltStep1Reference() },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        enabled = isSensorAvailable && !vltState.isMeasuring
+                                    ) {
+                                        if (vltState.isMeasuring) {
+                                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                        } else {
+                                            Text("1. Measure Reference / Outside (3s)")
+                                        }
+                                    }
+                                }
+                                VltStep.MEASURING_REF -> {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text("Measuring 3s reference baseline...", style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                                VltStep.REF_CAPTURED -> {
+                                    Text(
+                                        text = String.format(locale, "Reference / Outside: %.1f lx captured", vltState.referenceLux ?: 0f),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = steadyGreen
+                                    )
+                                    Button(
+                                        onClick = { viewModel.startVltStep2Filtered() },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        enabled = isSensorAvailable && !vltState.isMeasuring
+                                    ) {
+                                        Text("2. Measure Behind Glass / Curtain (3s)")
+                                    }
+                                }
+                                VltStep.MEASURING_FILTERED -> {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text("Measuring 3s filtered reading...", style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                                VltStep.COMPLETED -> {
+                                    val res = vltState.result
+                                    if (res != null) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(12.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = String.format(locale, "VLT: %.1f%%", res.vltPercent),
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                    StatusPill(
+                                                        text = res.rating,
+                                                        backgroundColor = MaterialTheme.colorScheme.primary,
+                                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                                    )
+                                                }
+                                                Text(
+                                                    text = String.format(
+                                                        locale,
+                                                        "Reference: %.1f lx • Filtered: %.1f lx",
+                                                        res.referenceLux,
+                                                        res.filteredLux
+                                                    ),
+                                                    style = MaterialTheme.typography.bodySmall
+                                                )
+                                                Text(
+                                                    text = String.format(
+                                                        locale,
+                                                        "Light Blocked: %.1f%%  •  Lux Loss: %.1f lx",
+                                                        res.blockedPercent,
+                                                        res.luxLoss
+                                                    ),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -2237,48 +2453,110 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
 
                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
-                        // Webhook & Broadcast Automation
-                        Text(
-                            text = "Automation (Webhook & Broadcast)",
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        OutlinedTextField(
-                            value = webhookInput,
-                            onValueChange = { webhookInput = it },
-                            label = { Text("Webhook URL (HTTP POST)") },
-                            placeholder = { Text("http://192.168.1.50:8123/api/webhook/...") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        // Advanced Webhook Rule Builder (up to 5 rules)
+                        val automationRules by viewModel.automationRules.collectAsState()
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            TextButton(onClick = { viewModel.setWebhookUrl(webhookInput) }) {
-                                Text("Save Webhook")
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Android Broadcast Intent",
-                                    style = MaterialTheme.typography.bodyMedium
+                                    text = "Advanced Automation Rules (${automationRules.size}/5)",
+                                    style = MaterialTheme.typography.titleSmall
                                 )
                                 Text(
-                                    text = "Broadcasts com.example.lightsensorapp.LUX_THRESHOLD_EVENT on threshold change.",
+                                    text = "Multi-condition rules with sustained duration & time windows.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Switch(
-                                checked = broadcastEnabled,
-                                onCheckedChange = { viewModel.setBroadcastEnabled(it) }
-                            )
+                            Button(
+                                onClick = {
+                                    editingRule = null
+                                    ruleNameInput = "Rule ${automationRules.size + 1}"
+                                    ruleCondition = RuleCondition.GREATER_THAN
+                                    ruleThresholdInput = "500"
+                                    ruleDuration = RuleDuration.INSTANT
+                                    ruleTimeWindowMode = RuleTimeWindowMode.ALL_DAY
+                                    ruleStartHourInput = "9"
+                                    ruleEndHourInput = "17"
+                                    ruleWebhookInput = ""
+                                    ruleBroadcastEnabled = true
+                                    showRuleDialog = true
+                                },
+                                enabled = automationRules.size < 5,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text("+ Add Rule", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+
+                        if (automationRules.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                automationRules.forEach { rule ->
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = rule.name,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Switch(
+                                                        checked = rule.enabled,
+                                                        onCheckedChange = { viewModel.saveAutomationRule(rule.copy(enabled = it)) },
+                                                        modifier = Modifier.size(24.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    TextButton(
+                                                        onClick = {
+                                                            editingRule = rule
+                                                            ruleNameInput = rule.name
+                                                            ruleCondition = rule.condition
+                                                            ruleThresholdInput = rule.thresholdLux.toInt().toString()
+                                                            ruleDuration = rule.duration
+                                                            ruleTimeWindowMode = rule.timeWindow
+                                                            ruleStartHourInput = rule.startHour.toString()
+                                                            ruleEndHourInput = rule.endHour.toString()
+                                                            ruleWebhookInput = rule.webhookUrl
+                                                            ruleBroadcastEnabled = rule.broadcastEnabled
+                                                            showRuleDialog = true
+                                                        },
+                                                        contentPadding = PaddingValues(4.dp)
+                                                    ) {
+                                                        Text("Edit", style = MaterialTheme.typography.labelSmall)
+                                                    }
+                                                    TextButton(
+                                                        onClick = { viewModel.deleteAutomationRule(rule.id) },
+                                                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                                        contentPadding = PaddingValues(4.dp)
+                                                    ) {
+                                                        Text("Del", style = MaterialTheme.typography.labelSmall)
+                                                    }
+                                                }
+                                            }
+                                            val condStr = "${rule.condition.label} ${rule.thresholdLux.toInt()} lx"
+                                            val durStr = "Sustained: ${rule.duration.label}"
+                                            val winStr = if (rule.timeWindow == RuleTimeWindowMode.ALL_DAY) "All Day" else "Window: ${rule.startHour}:00–${rule.endHour}:00"
+                                            Text(
+                                                text = "$condStr • $durStr • $winStr",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -2482,6 +2760,135 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
             },
             dismissButton = {
                 TextButton(onClick = { showBackupDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showRuleDialog) {
+        AlertDialog(
+            onDismissRequest = { showRuleDialog = false },
+            title = { Text(if (editingRule == null) "Create Automation Rule" else "Edit Automation Rule") },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedTextField(
+                        value = ruleNameInput,
+                        onValueChange = { ruleNameInput = it },
+                        label = { Text("Rule Name (e.g. Close Blinds)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Condition:", style = MaterialTheme.typography.labelSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        RuleCondition.entries.forEach { cond ->
+                            FilterChip(
+                                selected = ruleCondition == cond,
+                                onClick = { ruleCondition = cond },
+                                label = { Text(cond.label, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = ruleThresholdInput,
+                        onValueChange = { ruleThresholdInput = it },
+                        label = { Text("Threshold Lux") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Sustained Duration:", style = MaterialTheme.typography.labelSmall)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(RuleDuration.entries.toTypedArray()) { dur ->
+                            FilterChip(
+                                selected = ruleDuration == dur,
+                                onClick = { ruleDuration = dur },
+                                label = { Text(dur.label, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                    Text("Active Time Window:", style = MaterialTheme.typography.labelSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        RuleTimeWindowMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = ruleTimeWindowMode == mode,
+                                onClick = { ruleTimeWindowMode = mode },
+                                label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                    if (ruleTimeWindowMode == RuleTimeWindowMode.CUSTOM) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = ruleStartHourInput,
+                                onValueChange = { ruleStartHourInput = it },
+                                label = { Text("Start Hour (0-23)") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = ruleEndHourInput,
+                                onValueChange = { ruleEndHourInput = it },
+                                label = { Text("End Hour (0-23)") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = ruleWebhookInput,
+                        onValueChange = { ruleWebhookInput = it },
+                        label = { Text("Local HTTP POST Webhook URL") },
+                        placeholder = { Text("http://192.168.1.50:8123/api/webhook/...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Android Broadcast Intent (RULE_TRIGGERED)", style = MaterialTheme.typography.bodySmall)
+                        Switch(
+                            checked = ruleBroadcastEnabled,
+                            onCheckedChange = { ruleBroadcastEnabled = it }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val thresh = ruleThresholdInput.toFloatOrNull() ?: 500f
+                        val sHour = ruleStartHourInput.toIntOrNull()?.coerceIn(0, 23) ?: 9
+                        val eHour = ruleEndHourInput.toIntOrNull()?.coerceIn(0, 23) ?: 17
+                        val finalRule = AutomationRule(
+                            id = editingRule?.id ?: java.util.UUID.randomUUID().toString(),
+                            name = ruleNameInput.trim().ifEmpty { "Custom Rule" },
+                            enabled = editingRule?.enabled ?: true,
+                            condition = ruleCondition,
+                            thresholdLux = thresh,
+                            duration = ruleDuration,
+                            timeWindow = ruleTimeWindowMode,
+                            startHour = sHour,
+                            endHour = eHour,
+                            webhookUrl = ruleWebhookInput.trim(),
+                            broadcastEnabled = ruleBroadcastEnabled
+                        )
+                        viewModel.saveAutomationRule(finalRule)
+                        showRuleDialog = false
+                    }
+                ) {
+                    Text("Save Rule")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRuleDialog = false }) {
                     Text("Cancel")
                 }
             }

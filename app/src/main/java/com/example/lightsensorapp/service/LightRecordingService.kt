@@ -132,12 +132,14 @@ class LightRecordingService : Service() {
                         _currentLux.value = calibrated
                         _hasReading.value = true
                         val suppressed = latestCovered && preferences.ignoreCoveredReadings
+                        val envLabel = FusionAnalytics.classifyEnvironment(calibrated, latestCovered)
                         alertNotifier.evaluateThreshold(
                             currentLux = calibrated,
                             thresholdLux = preferences.thresholdLux,
                             alertEnabled = preferences.alertEnabled,
                             suppressedByCover = suppressed
                         )
+                        alertNotifier.evaluateRules(calibrated, envLabel, suppressed)
                     }
                 }
         }

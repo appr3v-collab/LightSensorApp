@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.lightsensorapp.audio.AudioLightFinder
 import com.example.lightsensorapp.data.local.LightDatabase
 import com.example.lightsensorapp.data.local.SpotReadingDao
+import com.example.lightsensorapp.data.model.AutomationRule
 import com.example.lightsensorapp.data.model.SpotReadingEntity
 import com.example.lightsensorapp.data.model.LightReading
 import com.example.lightsensorapp.data.model.LightUnit
@@ -83,6 +84,27 @@ data class CircadianInfo(
     val score: Int,
     val headline: String,
     val tips: List<String>
+)
+
+enum class VltStep {
+    IDLE, MEASURING_REF, REF_CAPTURED, MEASURING_FILTERED, COMPLETED
+}
+
+data class VltResult(
+    val referenceLux: Float,
+    val filteredLux: Float,
+    val vltPercent: Float,
+    val blockedPercent: Float,
+    val luxLoss: Float,
+    val rating: String
+)
+
+data class VltTestState(
+    val step: VltStep = VltStep.IDLE,
+    val referenceLux: Float? = null,
+    val filteredLux: Float? = null,
+    val isMeasuring: Boolean = false,
+    val result: VltResult? = null
 )
 
 sealed interface UiEvent {
@@ -288,6 +310,93 @@ class LightViewModel(
 
     private val _broadcastEnabled = MutableStateFlow(preferences.broadcastEnabled)
     val broadcastEnabled: StateFlow<Boolean> = _broadcastEnabled.asStateFlow()
+
+    private val _automationRules = MutableStateFlow(AutomationRule.listFromJsonString(preferences.automationRulesJson))
+    val automationRules: StateFlow<List<AutomationRule>> = _automationRules.asStateFlow()
+
+    fun saveAutomationRule(rule: AutomationRule) {
+        val list = _automationRules.value.toMutableList()
+        val index = list.indexOfFirst { it.id == rule.id }
+        if (index >= 0) {
+            list[index] = rule
+        } else {
+            if (list.size >= 5) {
+                viewModelScope.launch { _events.emit(UiEvent.ShowMessage("Maximum 5 automation rules allowed.")) }
+                return
+            }
+            list.add(rule)
+        }
+        _automationRules.value = list
+        preferences.automationRulesJson = AutomationRule.listToJsonString(list)
+        viewModelScope.launch { _events.emit(UiEvent.ShowMessage("Rule saved: ${rule.name}")) }
+    }
+
+    fun deleteAutomationRule(ruleId: String) {
+        val list = _automationRules.value.filter { it.id != ruleId }
+        _automationRules.value = list
+        preferences.automationRulesJson = AutomationRule.listToJsonString(list)
+        viewModelScope.launch { _events.emit(UiEvent.ShowMessage("Rule deleted")) }
+    }
+
+    private val _vltTestState = MutableStateFlow(VltTestState())
+    val vltTestState: StateFlow<VltTestState> = _vltTestState.asStateFlow()
+
+    fun startVltStep1Reference() {
+        if (_vltTestState.value.isMeasuring) return
+        viewModelScope.launch {
+            _vltTestState.value = _vltTestState.value.copy(isMeasuring = true, step = VltStep.MEASURING_REF)
+            val samples = mutableListOf<Float>()
+            val startTime = elapsedRealtimeMs()
+            while (isActive && (elapsedRealtimeMs() - startTime) < 3000L) {
+                samples.add(_currentLux.value)
+                delay(200L)
+            }
+            val avgRef = if (samples.isNotEmpty()) samples.average().toFloat() else _currentLux.value
+            _vltTestState.value = VltTestState(
+                step = VltStep.REF_CAPTURED,
+                referenceLux = avgRef,
+                isMeasuring = false
+            )
+            _events.emit(UiEvent.ShowMessage("Reference lux measured: ${String.format(Locale.US, "%.1f", avgRef)} lx"))
+        }
+    }
+
+    fun startVltStep2Filtered() {
+        val ref = _vltTestState.value.referenceLux ?: return
+        if (_vltTestState.value.isMeasuring) return
+        viewModelScope.launch {
+            _vltTestState.value = _vltTestState.value.copy(isMeasuring = true, step = VltStep.MEASURING_FILTERED)
+            val samples = mutableListOf<Float>()
+            val startTime = elapsedRealtimeMs()
+            while (isActive && (elapsedRealtimeMs() - startTime) < 3000L) {
+                samples.add(_currentLux.value)
+                delay(200L)
+            }
+            val avgFiltered = if (samples.isNotEmpty()) samples.average().toFloat() else _currentLux.value
+            val vlt = if (ref > 0f) (avgFiltered / ref) * 100f else 0f
+            val blocked = (100f - vlt).coerceIn(0f, 100f)
+            val loss = (ref - avgFiltered).coerceAtLeast(0f)
+            val rating = when {
+                vlt >= 80f -> "Clear Glass (~85–95%)"
+                vlt >= 45f -> "Light Sheer / Tint (~50–75%)"
+                vlt >= 10f -> "Solar / Car Tint (~20–45%)"
+                else -> "Blackout Curtain (<5%)"
+            }
+            val result = VltResult(ref, avgFiltered, vlt.coerceAtLeast(0f), blocked, loss, rating)
+            _vltTestState.value = VltTestState(
+                step = VltStep.COMPLETED,
+                referenceLux = ref,
+                filteredLux = avgFiltered,
+                isMeasuring = false,
+                result = result
+            )
+            _events.emit(UiEvent.ShowMessage("VLT computed: ${String.format(Locale.US, "%.1f%%", vlt)}"))
+        }
+    }
+
+    fun resetVltTest() {
+        _vltTestState.value = VltTestState()
+    }
 
     private val _lightUnit = MutableStateFlow(
         preferences.lightUnitName.let { name -> LightUnit.entries.firstOrNull { it.name == name } } ?: LightUnit.LUX
@@ -1021,12 +1130,14 @@ class LightViewModel(
         recordRollingSample(calibrated, _motionScore.value)
         if (!LightRecordingService.isRunning.value) {
             val suppressed = _isProximityCovered.value && _ignoreCoveredReadings.value
+            val envLabel = FusionAnalytics.classifyEnvironment(calibrated, _isProximityCovered.value)
             alertNotifier.evaluateThreshold(
                 currentLux = calibrated,
                 thresholdLux = _thresholdLux.value,
                 alertEnabled = _alertEnabled.value,
                 suppressedByCover = suppressed
             )
+            alertNotifier.evaluateRules(calibrated, envLabel, suppressed)
         }
     }
 

@@ -82,6 +82,9 @@
 | `EC-10` | DLI Gap Protection | Record 60s, pause 4 hours, record 60s | `Total Lux-Hours` integrates only the ~120s recorded (~2 min), NOT the 4-hour pause. | `[ ]` |
 | `EC-11` | Room v3 → v4 Migration (`bookmark_note`) | Install updated APK over a v3 database containing recorded rows | App launches without crash; existing rows retain data with `bookmark_note` as null; new bookmarks save and query correctly. | `[ ]` |
 | `EC-13` | Room v4 → v5 Migration (`spot_readings`) | Install updated APK over a v4 database containing recorded rows | App launches without crash; `spot_readings` table creates cleanly via `MIGRATION_4_5`; spot snapshots log and query correctly. | `[ ]` |
+| `F-29` | Advanced Webhook Rules (Sustained Duration & Time Window) | Create custom rule with 1 min sustained duration and custom time window in Config & Log tab | Brief spikes (< 1 min) or out-of-window readings do not fire; continuous matches inside window successfully fire HTTP POST JSON payload and Android Broadcast `com.example.lightsensorapp.RULE_TRIGGERED`. | `[ ]` |
+| `F-30` | Window & Curtain Transmission (`% VLT`) Tester | Execute Step 1 (reference outside) and Step 2 (behind glass/curtain) in Spatial & DLI tab | Accurately computes and displays % VLT, light blocked %, lux loss, and practical rating (*Clear Glass*, *Light Sheer/Tint*, *Solar/Car Tint*, *Blackout Curtain*). | `[ ]` |
+| `EC-14` | VLT Division-by-Zero Guard | Trigger VLT calculation when reference lux is `0` or negative | Handled gracefully without NaN/Infinity or crash, displaying 0% VLT. | `[ ]` |
 
 ---
 
@@ -101,3 +104,8 @@
 - [ ] All `SF-*` physical sensor-fusion tests pass on `ENV-A`.
 - [ ] All `EC-*` edge-case and migration tests pass (no crashes, no ANRs, no duplicate Room samples, clean wake-lock & audio teardown).
 - [ ] Exported CSV opens cleanly in Excel / Google Sheets / LibreOffice Calc with aligned columns.
+
+
+## Spatial & DLI Fine-Tuning Verification
+- **DLI Spectrum Factor Scaling:** Switch between `Sunlight`, `White LED`, `Grow LED`, and `Fluorescent` in the DLI card and verify `Est. DLI` and the `DLI Zone` pill scale proportionally without altering `Total Lux-Hours`.
+- **Polar Radar Coverage & Plane Detection:** Rotate the phone 360° to verify `Sweep Coverage` reaches `100%`, and tilt the phone flat (`<30°`) vs. upright (`>=30°`) to verify `Sensor Plane` switches between `Horizontal (Desk)` and `Vertical (Window)`.
