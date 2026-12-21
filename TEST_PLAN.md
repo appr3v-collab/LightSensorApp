@@ -44,6 +44,8 @@
 | `F-21` | Tap-to-Bookmark Event Markers & Pins | Recorded chart readings | Double-tap a sparkline point (or tap **Pin** on inspection pill), enter note or use quick preset ("Opened Curtains"), and export CSV | Bookmark dialog opens; saving displays confirmation; labeled vertical marker pin renders directly on Canvas sparkline; exported CSV includes `bookmark_note` column. | `[ ]` |
 | `F-22` | Night-Comfort Auto-Theme (<50 lx Hysteresis) | Enable night comfort via TopAppBar icon; drop room light below 50 lx for ≥ 5s, then raise above 55 lx | App smoothly transitions to ultra-low-glare OLED pure black (`#000000`) and warm amber text (`#FFB347`); brief shadows under 50 lx lasting <5s do not trigger theme switch due to 5s hysteresis buffer. | `[ ]` |
 | `F-23` | Automated Scheduled SAF Backups | Tap **Export**, select **Schedule Auto-Backup**, pick folder via SAF and choose Daily cadence | WorkManager queues `LightBackupWorker`; background worker successfully writes timestamped CSV and summary PNG into chosen SAF folder and updates last backup timestamp. | `[ ]` |
+| `F-24` | Smart Photoperiod & Plant Schedule Tracker | Select **Plant Light** preset, switch plant tiers (`Low-Light`, `Tropical`, `Succulents`), expose sensor ≥ minLux | Circular Progress Ring dynamically renders completed hours today (`X.X / Y.Y hrs`); daily goal notification triggers once per day upon reaching 100%. | `[ ]` |
+| `F-25` | Workspace Ergonomics & Eye-Fatigue Coach | Select **Workspace** preset with recorded Room readings over last 60m | Preset banner displays concise rolling ergonomics insight (average lux & flicker status); optional gentle coaching alerts respect 60-minute cooldown. | `[ ]` |
 
 ---
 

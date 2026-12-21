@@ -19,6 +19,7 @@ import com.example.lightsensorapp.data.model.SensorCapabilities
 import com.example.lightsensorapp.data.model.SessionEntity
 import com.example.lightsensorapp.data.model.SparklineOverlay
 import com.example.lightsensorapp.data.model.StabilityMetrics
+import com.example.lightsensorapp.data.model.StabilityStatus
 import com.example.lightsensorapp.data.model.ThermalRiskLevel
 import com.example.lightsensorapp.data.model.ThermalState
 import com.example.lightsensorapp.data.model.TimeWindow
@@ -59,6 +60,18 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+enum class PlantTier(val label: String, val targetHours: Float, val minLux: Float) {
+    FOLIAGE("Low-Light Foliage (4h @ ≥500 lx)", 4.0f, 500f),
+    TROPICAL("Tropical / Indoor (6h @ ≥1,000 lx)", 6.0f, 1000f),
+    SUCCULENTS("Succulents / Seedlings (8h @ ≥3,000 lx)", 8.0f, 3000f)
+}
+
+data class WorkspaceCoachingInfo(
+    val insight: String,
+    val avgLux: Float,
+    val hasFlicker: Boolean
+)
 
 sealed interface UiEvent {
     data class ShareCsv(val uri: Uri, val count: Int, val label: String) : UiEvent
@@ -283,6 +296,88 @@ class LightViewModel(
     private val _lastBackupTimestamp = MutableStateFlow(preferences.lastBackupTimestamp)
     val lastBackupTimestamp: StateFlow<Long> = _lastBackupTimestamp.asStateFlow()
 
+    private val appPrefs = appContext.getSharedPreferences("light_sensor_prefs", Context.MODE_PRIVATE)
+
+    private val _plantTier = MutableStateFlow(
+        appPrefs.getString("plant_tier", "TROPICAL")?.let { name -> PlantTier.entries.firstOrNull { it.name == name } } ?: PlantTier.TROPICAL
+    )
+    val plantTier: StateFlow<PlantTier> = _plantTier.asStateFlow()
+
+    private val _plantGoalNotifEnabled = MutableStateFlow(appPrefs.getBoolean("plant_goal_notif", true))
+    val plantGoalNotifEnabled: StateFlow<Boolean> = _plantGoalNotifEnabled.asStateFlow()
+
+    private val _workspaceCoachNotifEnabled = MutableStateFlow(appPrefs.getBoolean("workspace_coach_notif", true))
+    val workspaceCoachNotifEnabled: StateFlow<Boolean> = _workspaceCoachNotifEnabled.asStateFlow()
+
+    fun setPlantTier(tier: PlantTier) {
+        _plantTier.value = tier
+        appPrefs.edit().putString("plant_tier", tier.name).apply()
+    }
+
+    fun setPlantGoalNotifEnabled(enabled: Boolean) {
+        _plantGoalNotifEnabled.value = enabled
+        appPrefs.edit().putBoolean("plant_goal_notif", enabled).apply()
+    }
+
+    fun setWorkspaceCoachNotifEnabled(enabled: Boolean) {
+        _workspaceCoachNotifEnabled.value = enabled
+        appPrefs.edit().putBoolean("workspace_coach_notif", enabled).apply()
+    }
+
+    private val _dliRefreshTick = MutableStateFlow(0L)
+
+    val plantCompletedHours: StateFlow<Float> = combine(
+        repository.allReadingsAscending,
+        _plantTier,
+        _dliRefreshTick
+    ) { readings, tier, _ ->
+        val calendar = java.util.Calendar.getInstance()
+        calendar.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        calendar.set(java.util.Calendar.MINUTE, 0)
+        calendar.set(java.util.Calendar.SECOND, 0)
+        calendar.set(java.util.Calendar.MILLISECOND, 0)
+        val startOfDayMs = calendar.timeInMillis
+
+        var totalMs = 0L
+        readings.forEach { r ->
+            if (r.timestamp >= startOfDayMs && !r.proximityCovered && r.lux >= tier.minLux) {
+                val interval = if (r.sampleIntervalMs > 0L) r.sampleIntervalMs else 1000L
+                totalMs += interval
+            }
+        }
+        (totalMs / 3_600_000.0f).coerceAtMost(tier.targetHours)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = 0f
+    )
+
+    val workspaceCoachingInfo: StateFlow<WorkspaceCoachingInfo> = combine(
+        repository.allReadingsAscending,
+        stabilityMetrics,
+        _dliRefreshTick
+    ) { readings, stability, _ ->
+        val cutoff = currentTimeMs() - 3600_000L
+        val recent = readings.filter { it.timestamp >= cutoff && !it.proximityCovered }
+        if (recent.isEmpty()) {
+            WorkspaceCoachingInfo("Gathering last 60m workspace data...", 0f, false)
+        } else {
+            val avg = recent.map { it.lux }.average().toFloat()
+            val hasFlicker = stability.status == StabilityStatus.AMBIENT_FLICKER && stability.flickerIndex >= 30
+            val insight = when {
+                hasFlicker -> "High stationary flicker detected (${stability.flickerIndex}/100) — check overhead LED/bulb stability."
+                avg < 300f -> String.format(Locale.US, "Last 60m avg: %.0f lx — below 300 lx desk target; consider turning on a task lamp.", avg)
+                avg > 750f -> String.format(Locale.US, "Last 60m avg: %.0f lx — above 750 lx glare threshold; consider adjusting blinds or lighting.", avg)
+                else -> String.format(Locale.US, "Last 60m avg: %.0f lx — optimal ergonomic workspace comfort.", avg)
+            }
+            WorkspaceCoachingInfo(insight, avg, hasFlicker)
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = WorkspaceCoachingInfo("Gathering last 60m workspace data...", 0f, false)
+    )
+
     fun setNightComfortEnabled(enabled: Boolean) {
         _nightComfortEnabled.value = enabled
         preferences.nightComfortEnabled = enabled
@@ -349,7 +444,6 @@ class LightViewModel(
     // Spatial Radar & DLI
     private val _radarResetTimestampMs = MutableStateFlow(0L)
     private val _liveRadarSamples = MutableStateFlow<List<LightReading>>(emptyList())
-    private val _dliRefreshTick = MutableStateFlow(0L)
 
     val chartReadings: StateFlow<List<LightReading>> = combine(
         _activeSessionId,
@@ -674,6 +768,29 @@ class LightViewModel(
                 }
                 if (tickCount % 60 == 0) {
                     _dliRefreshTick.value += 1L
+                }
+
+                if (tickCount % 10 == 0 && _hasReading.value) {
+                    val tier = _plantTier.value
+                    val completed = plantCompletedHours.value
+                    if (completed >= tier.targetHours && _plantGoalNotifEnabled.value) {
+                        val todayStr = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(currentTimeMs()))
+                        val lastNotifDate = appPrefs.getString("last_plant_goal_date", "")
+                        if (lastNotifDate != todayStr) {
+                            appPrefs.edit().putString("last_plant_goal_date", todayStr).apply()
+                            _events.emit(UiEvent.ShowMessage("🌱 Plant photoperiod goal reached! (${tier.label})"))
+                        }
+                    }
+
+                    val coachInfo = workspaceCoachingInfo.value
+                    if (_workspaceCoachNotifEnabled.value && (coachInfo.hasFlicker || coachInfo.avgLux < 300f || coachInfo.avgLux > 750f)) {
+                        val nowMs = elapsedRealtimeMs()
+                        val lastCoachMs = appPrefs.getLong("last_coach_notif_ms", 0L)
+                        if (nowMs - lastCoachMs >= 60 * 60 * 1000L) {
+                            appPrefs.edit().putLong("last_coach_notif_ms", nowMs).apply()
+                            _events.emit(UiEvent.ShowMessage("💡 Ergonomics Coach: ${coachInfo.insight}"))
+                        }
+                    }
                 }
             }
         }

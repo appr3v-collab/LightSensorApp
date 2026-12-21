@@ -89,6 +89,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.lightsensorapp.data.model.LightReading
@@ -169,6 +170,12 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
     val backupCadence by viewModel.backupCadence.collectAsState()
     val lastBackupTimestamp by viewModel.lastBackupTimestamp.collectAsState()
     var showBackupDialog by remember { mutableStateOf(false) }
+
+    val plantTier by viewModel.plantTier.collectAsState()
+    val plantGoalNotifEnabled by viewModel.plantGoalNotifEnabled.collectAsState()
+    val plantCompletedHours by viewModel.plantCompletedHours.collectAsState()
+    val workspaceCoachingInfo by viewModel.workspaceCoachingInfo.collectAsState()
+    val workspaceCoachNotifEnabled by viewModel.workspaceCoachNotifEnabled.collectAsState()
 
     val backupFolderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -856,6 +863,93 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
+                            }
+
+                            if (selectedPreset == PresetProfile.PLANT) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(text = "Plant Tier Target:", style = MaterialTheme.typography.labelMedium)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    com.example.lightsensorapp.ui.viewmodel.PlantTier.entries.forEach { tier ->
+                                        FilterChip(
+                                            selected = plantTier == tier,
+                                            onClick = { viewModel.setPlantTier(tier) },
+                                            label = { Text(tier.name, style = MaterialTheme.typography.labelSmall) }
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    CircularProgressRing(
+                                        progress = plantCompletedHours / plantTier.targetHours,
+                                        modifier = Modifier.size(64.dp)
+                                    ) {
+                                        Text(
+                                            text = String.format(locale, "%.1fh", plantCompletedHours),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                                        Text(
+                                            text = String.format(locale, "Photoperiod: %.1f / %.1f hrs (≥%.0f lx)", plantCompletedHours, plantTier.targetHours, plantTier.minLux),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                                        ) {
+                                            Text(text = "Daily Goal Alert", style = MaterialTheme.typography.labelSmall)
+                                            Switch(
+                                                checked = plantGoalNotifEnabled,
+                                                onCheckedChange = { viewModel.setPlantGoalNotifEnabled(it) },
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (selectedPreset == PresetProfile.WORKSPACE) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            text = "Ergonomics Coach (Last 60m)",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = workspaceCoachingInfo.insight,
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(text = "Gentle Coaching Alerts (60m cooldown)", style = MaterialTheme.typography.labelSmall)
+                                            Switch(
+                                                checked = workspaceCoachNotifEnabled,
+                                                onCheckedChange = { viewModel.setWorkspaceCoachNotifEnabled(it) },
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -2150,6 +2244,31 @@ fun LightDashboardScreen(viewModel: LightViewModel) {
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun CircularProgressRing(
+    progress: Float, // 0f..1f
+    modifier: Modifier = Modifier,
+    strokeWidth: Dp = 6.dp,
+    color: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+    content: @Composable () -> Unit
+) {
+    Box(contentAlignment = Alignment.Center, modifier = modifier) {
+        androidx.compose.foundation.Canvas(modifier = Modifier.matchParentSize()) {
+            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = strokeWidth.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            drawCircle(color = trackColor, style = stroke)
+            drawArc(
+                color = color,
+                startAngle = -90f,
+                sweepAngle = (progress.coerceIn(0f, 1f) * 360f),
+                useCenter = false,
+                style = stroke
+            )
+        }
+        content()
     }
 }
 

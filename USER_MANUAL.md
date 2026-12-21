@@ -82,8 +82,8 @@ Swipe or tap a chip in the horizontal **Use-Case Preset Profiles** row. The app 
 
 | Preset | Evaluation Rules |
 |---|---|
-| **Workspace** | Ideal desk range **300–500 lux**, warns on screen glare tilt (`20°–65°`), and alerts on stationary eye-strain flicker (`≥ 30/100`). |
-| **Plant Light** | Classifies light intensity zones (Very Low / Low-Light / Medium-Bright Indirect / High-Direct Sun), displays live & peak compass facing, and warns on proximity obstruction. |
+| **Workspace** | Ideal desk range **300–500 lux**, warns on screen glare tilt (`20°–65°`), and alerts on stationary eye-strain flicker (`≥ 30/100`). Includes a **1-Hour Rolling Ergonomics Coach** displaying actionable coaching insights and an opt-in alert toggle (60m cooldown). |
+| **Plant Light** | Classifies light intensity zones, live & peak compass facing, and proximity obstruction. Includes interactive **Plant Target Tiers** (`Low-Light Foliage` 4h @ ≥500 lx, `Tropical / Indoor` 6h @ ≥1,000 lx, `Succulents / Seedlings` 8h @ ≥3,000 lx), a live Canvas **Circular Progress Ring** tracking daily photoperiod hours completed today, and a daily goal notification toggle. |
 | **Photo / Video** | Estimates `EV100 = log2(lux / 2.5)` at ISO 100, shows light direction & tilt, and warns when flicker (`≥ 25/100`) or motion could trigger auto-exposure hunting. |
 | **Outdoor Heat** | Monitors direct sunlight (`> 10,000 lux`) combined with battery temperature (`> 38.0°C`) and recommends shade or brightness throttling. |
 
